@@ -21,8 +21,8 @@
   <div class="page-head">
     <h2 id="h-ch">Notification channels</h2>
     <div class="actions">
-      <a class="btn" href="/settings/channels/new?kind=webhook">Add webhook</a>
-      <a class="btn" href="/settings/channels/new?kind=smtp">Add SMTP</a>
+      <a class="btn" href="/settings/channels/new?kind=webhook" hx-get="/settings/channels/new?kind=webhook" hx-target="#modal-body" hx-swap="innerHTML">Add webhook</a>
+      <a class="btn" href="/settings/channels/new?kind=smtp" hx-get="/settings/channels/new?kind=smtp" hx-target="#modal-body" hx-swap="innerHTML">Add SMTP</a>
     </div>
   </div>
   {{if not .Channels}}
@@ -39,7 +39,7 @@
       <td>
         <div class="actions">
           <button type="button" class="btn" hx-post="/settings/channels/{{.ID}}/test" hx-target="#test-{{.ID}}" hx-swap="innerHTML">Send test</button>
-          <a class="btn" href="/settings/channels/{{.ID}}/edit">Edit</a>
+          <a class="btn" href="/settings/channels/{{.ID}}/edit" hx-get="/settings/channels/{{.ID}}/edit" hx-target="#modal-body" hx-swap="innerHTML">Edit</a>
           <form method="post" action="/settings/channels/{{.ID}}/delete" class="inline" data-confirm="Delete this channel?">
             <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
             <button type="submit" class="btn btn-danger">Delete</button>

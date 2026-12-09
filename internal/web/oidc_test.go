@@ -156,7 +156,7 @@ func TestOIDCLinksByVerifiedEmail(t *testing.T) {
 	if r.Code != http.StatusSeeOther || !signedIn(e) {
 		t.Fatalf("callback = %d signedIn=%v: %s", r.Code, signedIn(e), r.body())
 	}
-	if page := e.get("/"); !strings.Contains(page.body(), "Sign out (admin)") {
+	if page := e.get("/"); !strings.Contains(page.body(), "<strong>admin</strong>") {
 		t.Fatal("not signed in as the linked admin")
 	}
 	// Second login uses the stored identity link, even if the email changes.

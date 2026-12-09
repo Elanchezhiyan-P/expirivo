@@ -22,6 +22,10 @@ type ItemView struct {
 	Status   engine.Status
 	Days     int
 	DaysText string
+	// RunwayPct is the share of a 90 day runway still left (0 when expired).
+	RunwayPct float64
+	// DaysAbs is the absolute number of days (for "N days overdue").
+	DaysAbs int
 }
 
 func daysText(d int) string {
@@ -45,7 +49,7 @@ func (s *Server) today() time.Time {
 
 func (s *Server) view(it *model.Item, today time.Time) ItemView {
 	d := engine.DaysUntil(it.ExpiryDate, today)
-	return ItemView{Item: it, Status: engine.StatusForDays(d), Days: d, DaysText: daysText(d)}
+	return ItemView{Item: it, Status: engine.StatusForDays(d), Days: d, DaysText: daysText(d), RunwayPct: runwayPct(d), DaysAbs: absInt(d)}
 }
 
 func (s *Server) views(items []*model.Item, today time.Time) []ItemView {
@@ -66,6 +70,7 @@ type statusTile struct {
 type dashboardData struct {
 	Tiles []statusTile
 	Next  []ItemView
+	Bar   []segment
 	Total int
 }
 
@@ -87,6 +92,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		d.Tiles = append(d.Tiles, statusTile{st, counts[st]})
 		d.Total += counts[st]
 	}
+	d.Bar = segments(d.Tiles, d.Total)
 	s.render(w, r, http.StatusOK, "dashboard", s.page(r, "Dashboard", "dashboard", d))
 }
 
@@ -277,6 +283,10 @@ func (f *itemForm) parse(r *http.Request) *model.Item {
 }
 
 func (s *Server) itemNew(w http.ResponseWriter, r *http.Request) {
+	if isHTMX(r) {
+		s.modal(w, r, "item_form", "item_form_modal", newItemForm())
+		return
+	}
 	s.render(w, r, http.StatusOK, "item_form", s.page(r, "New item", "items", newItemForm()))
 }
 
@@ -335,6 +345,10 @@ func (s *Server) itemEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	if it.Source != model.SourceUI {
 		s.renderError(w, r, http.StatusForbidden, "Read-only item", "This item is managed by "+it.Source+" and cannot be edited here.")
+		return
+	}
+	if isHTMX(r) {
+		s.modal(w, r, "item_form", "item_form_modal", formFromItem(it))
 		return
 	}
 	s.render(w, r, http.StatusOK, "item_form", s.page(r, "Edit "+it.Name, "items", formFromItem(it)))
@@ -403,6 +417,10 @@ func (s *Server) itemDeleteConfirm(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusForbidden, "Read-only item", "This item is managed by "+it.Source+" and cannot be deleted here.")
 		return
 	}
+	if isHTMX(r) {
+		s.modal(w, r, "item_delete", "item_delete_modal", it)
+		return
+	}
 	s.render(w, r, http.StatusOK, "item_delete", s.page(r, "Delete "+it.Name, "items", it))
 }
 
@@ -424,4 +442,47 @@ func (s *Server) itemDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.redirect(w, r, "/items?ok=deleted")
+}
+
+const runwayDays = 90
+
+// runwayPct maps days left onto a 0-100 scale over a 90 day runway.
+func runwayPct(days int) float64 {
+	if days <= 0 {
+		return 0
+	}
+	if days >= runwayDays {
+		return 100
+	}
+	return float64(days) * 100 / runwayDays
+}
+
+// segment is one part of the dashboard distribution bar.
+type segment struct {
+	Status engine.Status
+	X, W   float64
+}
+
+func segments(tiles []statusTile, total int) []segment {
+	if total == 0 {
+		return nil
+	}
+	var out []segment
+	x := 0.0
+	for _, t := range tiles {
+		if t.Count == 0 {
+			continue
+		}
+		w := float64(t.Count) * 100 / float64(total)
+		out = append(out, segment{t.Status, x, w})
+		x += w
+	}
+	return out
+}
+
+func absInt(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
 }

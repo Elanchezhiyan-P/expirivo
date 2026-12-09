@@ -1,13 +1,24 @@
 {{define "content"}}
 {{with .Data}}
+<p class="crumb"><a href="/items">Items</a> <span aria-hidden="true">/</span> <span class="muted">{{typeLabel .Item.Type}}</span></p>
 <div class="page-head">
   <h1>{{.Item.Name}}</h1>
   <div class="actions">
-    {{if not .ReadOnly}}<a class="btn" href="/items/{{.Item.ID}}/edit">Edit</a>{{end}}
-    {{if and $.User.IsAdmin (not .ReadOnly)}}<a class="btn btn-danger" href="/items/{{.Item.ID}}/delete">Delete</a>{{end}}
+    {{if not .ReadOnly}}<a class="btn" href="/items/{{.Item.ID}}/edit" hx-get="/items/{{.Item.ID}}/edit" hx-target="#modal-body" hx-swap="innerHTML">Edit</a>{{end}}
+    {{if and $.User.IsAdmin (not .ReadOnly)}}<a class="btn btn-danger" href="/items/{{.Item.ID}}/delete" hx-get="/items/{{.Item.ID}}/delete" hx-target="#modal-body" hx-swap="innerHTML">Delete</a>{{end}}
   </div>
 </div>
-<p>{{template "status_badge" .Item.Status}} <span class="muted">Expires {{fmtDate .Item.ExpiryDate}} ({{.Item.DaysText}})</span></p>
+<section class="countdown countdown-{{.Item.Status}}" aria-label="Time left">
+  <div class="cd-main">
+    <span class="cd-num num">{{if lt .Item.Days 0}}{{.Item.DaysAbs}}{{else}}{{.Item.Days}}{{end}}</span>
+    <span class="cd-unit">{{if lt .Item.Days 0}}day{{if ne .Item.DaysAbs 1}}s{{end}} overdue{{else if eq .Item.Days 0}}days left: expires today{{else}}day{{if ne .Item.Days 1}}s{{end}} left{{end}}</span>
+  </div>
+  <div class="cd-side">
+    <p class="cd-date">{{template "status_badge" .Item.Status}} <span>Expires <strong>{{fmtDate .Item.ExpiryDate}}</strong></span></p>
+    {{template "runway" .Item}}
+    <p class="legend muted">Marks show the alert points. This item alerts at {{thr .Thresholds}} days, then once more after it expires.</p>
+  </div>
+</section>
 {{if .ReadOnly}}<div class="alert alert-info" role="note"><span class="alert-icon" aria-hidden="true"></span>This item is managed by {{.Item.Source}} and is read-only here.</div>{{end}}
 <dl class="meta">
   <dt>Type</dt><dd>{{typeLabel .Item.Type}}</dd>

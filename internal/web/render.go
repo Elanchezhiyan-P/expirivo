@@ -130,3 +130,8 @@ func queryWith(v url.Values, key, val string) string {
 	}
 	return c.Encode()
 }
+
+// modal renders a dialog body fragment (loaded into the page dialog by HTMX).
+func (s *Server) modal(w http.ResponseWriter, r *http.Request, page, name string, data any) {
+	s.fragment(w, http.StatusOK, page, name, &Page{CSRF: csrfFrom(r.Context()), Data: data})
+}

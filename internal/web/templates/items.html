@@ -2,7 +2,7 @@
 {{with .Data}}
 <div class="page-head">
   <h1>Items</h1>
-  <a class="btn btn-primary" href="/items/new">Add item</a>
+  <a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{template "icon" "plus"}} Add item</a>
 </div>
 <form id="filters" class="filters" method="get" action="/items" role="search" aria-label="Filter items"
       hx-get="/items" hx-target="#items-table" hx-swap="outerHTML" hx-push-url="true"

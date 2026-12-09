@@ -284,7 +284,7 @@ func TestItemValidationCreateListEscapeDelete(t *testing.T) {
 		t.Fatalf("htmx list should return only the filtered table fragment")
 	}
 	empty := e.do("GET", "/items?q=zzzz", nil, map[string]string{"HX-Request": "true"})
-	if !strings.Contains(empty.body(), "No matching items") {
+	if !strings.Contains(empty.body(), "No items match these filters") {
 		t.Fatalf("filtered empty state missing")
 	}
 	dash := e.get("/")
@@ -314,7 +314,7 @@ func TestEmptyStatesAndNotFound(t *testing.T) {
 	if r := e.get("/"); !strings.Contains(r.body(), "Add your first item") {
 		t.Error("dashboard empty state missing")
 	}
-	if r := e.get("/items"); !strings.Contains(r.body(), "No items yet") {
+	if r := e.get("/items"); !strings.Contains(r.body(), "Nothing is being tracked yet") {
 		t.Error("items empty state missing")
 	}
 	if r := e.get("/settings"); !strings.Contains(r.body(), "No channels yet") {

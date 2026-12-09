@@ -26,6 +26,8 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - `serve` mode: web UI with an in-process scheduler.
 - First-run setup, local accounts (admin and user roles), Argon2id password hashing.
 - Dashboard, items list with HTMX search, filters, sorting and pagination, item form with inline validation, item detail with alert history, delete confirmation.
+- Create, edit and delete open in a dialog (native `<dialog>` loaded by HTMX) with validation errors shown inside it; every URL still works as a full page without JavaScript.
+- UI redesign: sidebar navigation, a runway bar showing time left with the 30, 14 and 7 day alert marks, stacked cards on phones.
 - Settings: default thresholds, notification channels with a send-test button, user management.
 - SMTP and generic JSON webhook notifiers (Slack and Teams compatible).
 - Threshold engine (30, 14, 7, 1 days plus one expired alert), fire-once alert records that survive restarts.

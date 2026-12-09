@@ -92,12 +92,20 @@ func (s *Server) channelNew(w http.ResponseWriter, r *http.Request) {
 	if kind != model.ChannelSMTP && kind != model.ChannelWebhook {
 		kind = model.ChannelWebhook
 	}
+	if isHTMX(r) {
+		s.modal(w, r, "channel_form", "channel_form_modal", newChannelForm(kind))
+		return
+	}
 	s.render(w, r, http.StatusOK, "channel_form", s.page(r, "New channel", "settings", newChannelForm(kind)))
 }
 
 func (s *Server) channelEdit(w http.ResponseWriter, r *http.Request) {
 	c, ok := s.loadChannel(w, r)
 	if !ok {
+		return
+	}
+	if isHTMX(r) {
+		s.modal(w, r, "channel_form", "channel_form_modal", formFromChannel(c))
 		return
 	}
 	s.render(w, r, http.StatusOK, "channel_form", s.page(r, "Edit channel", "settings", formFromChannel(c)))
@@ -210,7 +218,7 @@ func (s *Server) channelCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(f.Errors) > 0 {
-		s.render(w, r, http.StatusUnprocessableEntity, "channel_form", s.page(r, "New channel", "settings", f))
+		s.channelFormError(w, r, "New channel", f)
 		return
 	}
 	s.redirect(w, r, "/settings?ok=channel")
@@ -236,7 +244,7 @@ func (s *Server) channelUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(f.Errors) > 0 {
-		s.render(w, r, http.StatusUnprocessableEntity, "channel_form", s.page(r, "Edit channel", "settings", f))
+		s.channelFormError(w, r, "Edit channel", f)
 		return
 	}
 	s.redirect(w, r, "/settings?ok=channel")
@@ -431,4 +439,14 @@ func (s *Server) userPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.opt.Store.DeleteUserSessions(r.Context(), u.ID)
 	s.redirect(w, r, "/settings/users?ok=userupd")
+}
+
+// channelFormError re-renders the channel form with errors: only the form for
+// HTMX (it replaces the form inside the open dialog), the whole page otherwise.
+func (s *Server) channelFormError(w http.ResponseWriter, r *http.Request, title string, f *channelForm) {
+	if isHTMX(r) {
+		s.fragment(w, http.StatusUnprocessableEntity, "channel_form", "channel_form", &Page{CSRF: csrfFrom(r.Context()), Data: f})
+		return
+	}
+	s.render(w, r, http.StatusUnprocessableEntity, "channel_form", s.page(r, title, "settings", f))
 }

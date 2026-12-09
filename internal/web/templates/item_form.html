@@ -2,3 +2,11 @@
 <h1>{{if .Data.Editing}}Edit item{{else}}New item{{end}}</h1>
 {{template "item_form" .}}
 {{end}}
+
+{{define "item_form_modal"}}
+<div class="modal-head">
+  <h2 id="modal-title">{{if .Data.Editing}}Edit item{{else}}New item{{end}}</h2>
+  <button type="button" class="modal-x" data-close aria-label="Close">&times;</button>
+</div>
+{{template "item_form" .}}
+{{end}}

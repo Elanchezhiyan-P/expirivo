@@ -1,3 +1,9 @@
+{{define "logo"}}<svg class="logo" viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="8" class="logo-bg"/><circle cx="16" cy="16" r="8.5" fill="none" class="logo-ring" stroke-width="3" stroke-dasharray="40 14" stroke-linecap="round" transform="rotate(-70 16 16)"/><circle cx="16" cy="16" r="2.2" class="logo-dot"/></svg>{{end}}
+
+{{define "icon"}}<svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{{if eq . "dashboard"}}<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>{{else if eq . "items"}}<path d="M4 6h16M4 12h16M4 18h10"/>{{else if eq . "settings"}}<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>{{else if eq . "plus"}}<path d="M12 5v14M5 12h14"/>{{else if eq . "empty"}}<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/>{{else if eq . "search"}}<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/>{{else if eq . "signout"}}<path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M16 8l4 4-4 4M20 12H9"/>{{else if eq . "theme"}}<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>{{end}}</svg>{{end}}
+
+{{define "runway"}}<svg class="runway runway-{{.Status}}" viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label="{{.DaysText}}, on a 90 day runway with markers at 30, 14 and 7 days"><rect class="rw-track" x="0" y="1" width="100" height="6" rx="3"/><rect class="rw-fill" x="0" y="1" width="{{.RunwayPct}}" height="6" rx="3"/><rect class="rw-tick" x="33.1" y="0" width="0.8" height="8"/><rect class="rw-tick" x="15.1" y="0" width="0.8" height="8"/><rect class="rw-tick" x="7.4" y="0" width="0.8" height="8"/></svg>{{end}}
+
 {{define "status_badge"}}<span class="badge badge-{{.}}"><span class="badge-icon" aria-hidden="true"></span>{{statusText .}}</span>{{end}}
 
 {{define "field_error"}}{{if .}}<p class="field-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>{{.}}</p>{{end}}{{end}}
@@ -6,33 +12,37 @@
 <div id="items-table" aria-live="polite">
 {{if not .Items}}
   <div class="empty">
+    <span class="empty-icon">{{template "icon" "empty"}}</span>
     {{if .Filtered}}
-      <h2>No matching items</h2>
-      <p>Nothing matches these filters. Try removing one, or <a href="/items">clear all filters</a>.</p>
+      <h2>No items match these filters</h2>
+      <p>Remove a filter or <a href="/items">clear them all</a> to see everything.</p>
     {{else}}
-      <h2>No items yet</h2>
-      <p>Add the first certificate, domain, key or licence you want to keep an eye on.</p>
-      <p><a class="btn btn-primary" href="/items/new">Add an item</a></p>
+      <h2>Nothing is being tracked yet</h2>
+      <p>Add the first certificate, domain, key or licence you want to hear about before it expires.</p>
+      <p><a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{template "icon" "plus"}} Add an item</a></p>
     {{end}}
   </div>
 {{else}}
-  <p class="muted" role="status">{{.Total}} item{{if ne .Total 1}}s{{end}} &middot; page {{.Page}} of {{.Pages}}</p>
+  <p class="result-count" role="status">{{.Total}} item{{if ne .Total 1}}s{{end}} <span class="muted">&middot; page {{.Page}} of {{.Pages}}</span></p>
   <div class="table-wrap">
-  <table>
-    <caption class="visually-hidden">Tracked items, sorted by the chosen order</caption>
+  <table class="stack">
+    <caption class="visually-hidden">Tracked items, in the chosen order</caption>
     <thead><tr>
-      <th scope="col">Name</th><th scope="col">Type</th><th scope="col">Owner</th>
-      <th scope="col">Tags</th><th scope="col">Expires</th><th scope="col">Status</th>
+      <th scope="col">Item</th><th scope="col">Owner</th><th scope="col">Time left</th><th scope="col">Status</th>
     </tr></thead>
     <tbody>
     {{range .Items}}
-      <tr>
-        <th scope="row"><a href="/items/{{.ID}}">{{.Name}}</a></th>
-        <td>{{typeLabel .Type}}</td>
-        <td>{{if .Owner}}{{.Owner}}{{else}}<span class="muted">-</span>{{end}}</td>
-        <td>{{range .Tags}}<span class="tag">{{.}}</span> {{else}}<span class="muted">-</span>{{end}}</td>
-        <td>{{fmtDate .ExpiryDate}}<br><span class="muted">{{.DaysText}}</span></td>
-        <td>{{template "status_badge" .Status}}</td>
+      <tr class="row-{{.Status}}">
+        <th scope="row" class="cell-name">
+          <a href="/items/{{.ID}}">{{.Name}}</a>
+          <span class="sub">{{typeLabel .Type}}{{range .Tags}} <span class="tag">{{.}}</span>{{end}}</span>
+        </th>
+        <td data-label="Owner">{{if .Owner}}{{.Owner}}{{else}}<span class="muted">-</span>{{end}}</td>
+        <td data-label="Time left" class="cell-runway">
+          <span class="days-line"><strong class="num">{{.DaysText}}</strong> <span class="muted">{{fmtDate .ExpiryDate}}</span></span>
+          {{template "runway" .}}
+        </td>
+        <td data-label="Status">{{template "status_badge" .Status}}</td>
       </tr>
     {{end}}
     </tbody>
@@ -54,64 +64,64 @@
   {{if .Errors}}<div class="alert alert-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>Fix the highlighted fields and try again.</div>{{end}}
 
   <div class="field{{if .Errors.name}} has-error{{end}}">
-    <label for="f-name">Name</label>
-    <input id="f-name" name="name" value="{{.Name}}" required maxlength="200" autocomplete="off"
+    <label for="if-name">Name</label>
+    <input id="if-name" name="name" value="{{.Name}}" required maxlength="200" autocomplete="off" autofocus
            aria-describedby="e-name"{{if .Errors.name}} aria-invalid="true"{{end}}>
     <div id="e-name">{{template "field_error" .Errors.name}}</div>
   </div>
 
   <div class="field{{if .Errors.type}} has-error{{end}}">
-    <label for="f-type">Type</label>
-    <select id="f-type" name="type" aria-describedby="e-type">
+    <label for="if-type">Type</label>
+    <select id="if-type" name="type" aria-describedby="e-type">
       {{$cur := .Type}}{{range .Types}}<option value="{{.}}"{{if eq . $cur}} selected{{end}}>{{typeLabel .}}</option>{{end}}
     </select>
     <div id="e-type">{{template "field_error" .Errors.type}}</div>
   </div>
 
   <div class="field{{if .Errors.expiry_date}} has-error{{end}}">
-    <label for="f-expiry">Expiry date</label>
-    <input id="f-expiry" name="expiry_date" type="date" value="{{.ExpiryDate}}" required
+    <label for="if-expiry">Expiry date</label>
+    <input id="if-expiry" name="expiry_date" type="date" value="{{.ExpiryDate}}" required
            aria-describedby="h-expiry e-expiry"{{if .Errors.expiry_date}} aria-invalid="true"{{end}}>
     <p id="h-expiry" class="hint">Format YYYY-MM-DD. An item that expires today still counts as active.</p>
     <div id="e-expiry">{{template "field_error" .Errors.expiry_date}}</div>
   </div>
 
   <div class="field{{if .Errors.owner}} has-error{{end}}">
-    <label for="f-owner">Owner</label>
-    <input id="f-owner" name="owner" value="{{.Owner}}" maxlength="100" aria-describedby="e-owner">
+    <label for="if-owner">Owner</label>
+    <input id="if-owner" name="owner" value="{{.Owner}}" maxlength="100" aria-describedby="e-owner">
     <div id="e-owner">{{template "field_error" .Errors.owner}}</div>
   </div>
 
   <div class="field{{if .Errors.tags}} has-error{{end}}">
-    <label for="f-tags">Tags</label>
-    <input id="f-tags" name="tags" value="{{.Tags}}" aria-describedby="h-tags e-tags">
+    <label for="if-tags">Tags</label>
+    <input id="if-tags" name="tags" value="{{.Tags}}" aria-describedby="h-tags e-tags">
     <p id="h-tags" class="hint">Comma separated, for example: production, payments.</p>
     <div id="e-tags">{{template "field_error" .Errors.tags}}</div>
   </div>
 
   <div class="field{{if .Errors.renewal_link}} has-error{{end}}">
-    <label for="f-link">Renewal link</label>
-    <input id="f-link" name="renewal_link" type="url" value="{{.RenewalLink}}" maxlength="500" aria-describedby="e-link">
+    <label for="if-link">Renewal link</label>
+    <input id="if-link" name="renewal_link" type="url" value="{{.RenewalLink}}" maxlength="500" aria-describedby="e-link">
     <div id="e-link">{{template "field_error" .Errors.renewal_link}}</div>
   </div>
 
   <div class="field{{if .Errors.thresholds}} has-error{{end}}">
-    <label for="f-thr">Alert thresholds (days before expiry)</label>
-    <input id="f-thr" name="thresholds" value="{{.Thresholds}}" aria-describedby="h-thr e-thr" inputmode="numeric">
+    <label for="if-thr">Alert thresholds (days before expiry)</label>
+    <input id="if-thr" name="thresholds" value="{{.Thresholds}}" aria-describedby="h-thr e-thr" inputmode="numeric">
     <p id="h-thr" class="hint">Leave empty to use the default thresholds from Settings.</p>
     <div id="e-thr">{{template "field_error" .Errors.thresholds}}</div>
   </div>
 
   <div class="field{{if .Errors.notes}} has-error{{end}}">
-    <label for="f-notes">Notes</label>
-    <textarea id="f-notes" name="notes" rows="4" maxlength="2000" aria-describedby="h-notes e-notes">{{.Notes}}</textarea>
+    <label for="if-notes">Notes</label>
+    <textarea id="if-notes" name="notes" rows="4" maxlength="2000" aria-describedby="h-notes e-notes">{{.Notes}}</textarea>
     <p id="h-notes" class="hint">Never paste secret values here. Expirivo stores metadata only.</p>
     <div id="e-notes">{{template "field_error" .Errors.notes}}</div>
   </div>
 
   <div class="actions">
     <button type="submit" class="btn btn-primary">{{if .Editing}}Save changes{{else}}Create item{{end}}</button>
-    <a class="btn" href="{{if .Editing}}/items/{{.ID}}{{else}}/items{{end}}">Cancel</a>
+    <a class="btn" href="{{if .Editing}}/items/{{.ID}}{{else}}/items{{end}}" data-close>Cancel</a>
   </div>
 </form>
 {{end}}

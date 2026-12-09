@@ -1,39 +1,60 @@
 {{define "content"}}
-<h1>Dashboard</h1>
 {{with .Data}}
+<div class="page-head">
+  <div>
+    <h1>Dashboard</h1>
+    <p class="lede">{{if eq .Total 0}}Nothing is being tracked yet.{{else}}{{.Total}} item{{if ne .Total 1}}s{{end}} tracked. The ones closest to expiry are listed first.{{end}}</p>
+  </div>
+  <a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{template "icon" "plus"}} Add item</a>
+</div>
 {{if eq .Total 0}}
 <div class="empty">
+  <span class="empty-icon">{{template "icon" "empty"}}</span>
   <h2>Nothing is being tracked yet</h2>
   <p>Add a TLS certificate, domain, API key or licence and Expirivo will alert you before it expires.</p>
-  <p><a class="btn btn-primary" href="/items/new">Add your first item</a></p>
+  <p><a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{template "icon" "plus"}} Add your first item</a></p>
 </div>
 {{else}}
 <ul class="tiles" aria-label="Items by status">
   {{range .Tiles}}
   <li><a class="tile tile-{{.Status}}" href="/items?status={{.Status}}">
-    <span class="tile-count">{{.Count}}</span>
+    <span class="tile-count num">{{.Count}}</span>
     <span class="tile-label">{{template "status_badge" .Status}}</span>
   </a></li>
   {{end}}
 </ul>
+
+<figure class="distribution">
+  <figcaption class="eyebrow">How your items are spread</figcaption>
+  <svg class="dist-bar" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="{{range .Tiles}}{{.Count}} {{statusText .Status}}. {{end}}">
+    {{range .Bar}}<rect class="seg seg-{{.Status}}" x="{{.X}}" y="0" width="{{.W}}" height="10"/>{{end}}
+  </svg>
+</figure>
+
 <h2>Next to expire</h2>
 <div class="table-wrap">
-<table>
+<table class="stack">
   <caption class="visually-hidden">The ten items expiring soonest</caption>
-  <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Owner</th><th scope="col">Expires</th><th scope="col">Status</th></tr></thead>
+  <thead><tr><th scope="col">Item</th><th scope="col">Owner</th><th scope="col">Time left</th><th scope="col">Status</th></tr></thead>
   <tbody>
   {{range .Next}}
-  <tr>
-    <th scope="row"><a href="/items/{{.ID}}">{{.Name}}</a></th>
-    <td>{{typeLabel .Type}}</td>
-    <td>{{if .Owner}}{{.Owner}}{{else}}<span class="muted">-</span>{{end}}</td>
-    <td>{{fmtDate .ExpiryDate}}<br><span class="muted">{{.DaysText}}</span></td>
-    <td>{{template "status_badge" .Status}}</td>
+  <tr class="row-{{.Status}}">
+    <th scope="row" class="cell-name">
+      <a href="/items/{{.ID}}">{{.Name}}</a>
+      <span class="sub">{{typeLabel .Type}}</span>
+    </th>
+    <td data-label="Owner">{{if .Owner}}{{.Owner}}{{else}}<span class="muted">-</span>{{end}}</td>
+    <td data-label="Time left" class="cell-runway">
+      <span class="days-line"><strong class="num">{{.DaysText}}</strong> <span class="muted">{{fmtDate .ExpiryDate}}</span></span>
+      {{template "runway" .}}
+    </td>
+    <td data-label="Status">{{template "status_badge" .Status}}</td>
   </tr>
   {{end}}
   </tbody>
 </table>
 </div>
+<p class="legend muted">The bar under each date shows the time left over a 90 day runway. The three marks are the 30, 14 and 7 day alert points.</p>
 {{end}}
 {{end}}
 {{end}}
