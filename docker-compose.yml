@@ -1,0 +1,32 @@
+# Example deployment. Put a TLS-terminating reverse proxy in front of this
+# (see docs/reverse-proxy.md): session cookies are Secure and need HTTPS.
+#
+# Generate the master key once and keep it safe, outside the data volume:
+#   docker run --rm ghcr.io/elanchezhiyan-p/expirivo genkey
+services:
+  expirivo:
+    image: ghcr.io/elanchezhiyan-p/expirivo:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      EXPIRIVO_MASTER_KEY_FILE: /run/secrets/expirivo_master_key
+      EXPIRIVO_BASE_URL: https://expirivo.example.com
+      EXPIRIVO_TRUST_PROXY: "true"
+      EXPIRIVO_TZ: UTC
+    secrets:
+      - expirivo_master_key
+    volumes:
+      - expirivo-data:/data
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+secrets:
+  expirivo_master_key:
+    file: ./master.key
+
+volumes:
+  expirivo-data:
