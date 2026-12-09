@@ -1,7 +1,7 @@
 {{define "content"}}
 {{with .Data}}
 <div class="page-head"><h1>Users</h1></div>
-<nav class="subnav" aria-label="Settings sections"><a href="/settings">Notifications</a> <a href="/settings/users" aria-current="page">Users</a></nav>
+{{template "settings_nav" "users"}}
 {{if .RowErr}}<div class="alert alert-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>{{.RowErr}}</div>{{end}}
 <div class="table-wrap"><table>
   <caption class="visually-hidden">User accounts</caption>

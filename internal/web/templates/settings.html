@@ -1,7 +1,7 @@
 {{define "content"}}
 {{with .Data}}
 <div class="page-head"><h1>Settings</h1></div>
-<nav class="subnav" aria-label="Settings sections"><a href="/settings" aria-current="page">Notifications</a> <a href="/settings/users">Users</a></nav>
+{{template "settings_nav" "notifications"}}
 
 <section aria-labelledby="h-thr">
   <h2 id="h-thr">Default thresholds</h2>

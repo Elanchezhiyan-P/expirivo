@@ -15,6 +15,10 @@
     </div>
     <button type="submit" class="btn btn-primary">Sign in</button>
   </form>
+  {{if .OIDC}}
+  <hr>
+  <p><a class="btn" href="/auth/oidc/login">Sign in with {{.OIDC}}</a></p>
+  {{end}}
   {{end}}
 </section>
 {{end}}

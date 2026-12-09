@@ -35,6 +35,9 @@ var flashMessages = map[string]string{
 	"userupd":   "User updated.",
 	"thr":       "Default thresholds saved.",
 	"loggedout": "You have been signed out.",
+	"probe":     "Probing started. Reload in a few seconds to see results.",
+	"probedel":  "Target removed.",
+	"tokendel":  "Token revoked.",
 }
 
 func funcMap() template.FuncMap {
@@ -69,6 +72,9 @@ func (s *Server) page(r *http.Request, title, active string, data any) *Page {
 // render executes a full page template into a buffer first so that a template
 // error never produces a half written page.
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name string, p *Page) {
+	if lf, ok := p.Data.(*loginForm); ok && s.opt.OIDC != nil {
+		lf.OIDC = s.opt.OIDC.Name()
+	}
 	t := s.pages[name]
 	var buf bytes.Buffer
 	if err := t.ExecuteTemplate(&buf, "layout", p); err != nil {

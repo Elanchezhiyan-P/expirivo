@@ -1,0 +1,58 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head"><h1>Settings</h1></div>
+{{template "settings_nav" "tokens"}}
+<p>API tokens let other systems read Expirivo data or register items through the JSON API (see docs/api.md). A token is shown once, when you create it. Only a hash is stored.</p>
+
+{{if .NewToken}}
+<div class="alert alert-ok" role="status"><span class="alert-icon" aria-hidden="true"></span>
+  <div>Token <strong>{{.NewName}}</strong> created. Copy it now; it cannot be shown again.<br>
+  <code class="token" id="new-token">{{.NewToken}}</code></div>
+</div>
+{{end}}
+
+<section aria-labelledby="h-tok">
+  <h2 id="h-tok">Tokens</h2>
+  {{if not .Tokens}}
+  <div class="empty"><h3>No tokens yet</h3><p>Create one below to use the API.</p></div>
+  {{else}}
+  <div class="table-wrap"><table>
+    <caption class="visually-hidden">API tokens</caption>
+    <thead><tr><th scope="col">Name</th><th scope="col">Scope</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Actions</th></tr></thead>
+    <tbody>
+    {{range .Tokens}}<tr>
+      <th scope="row">{{.Name}}</th>
+      <td>{{.Scope}}</td>
+      <td>{{fmtTime .CreatedAt}}</td>
+      <td>{{if .LastUsedAt.IsZero}}<span class="muted">never</span>{{else}}{{fmtTime .LastUsedAt}}{{end}}</td>
+      <td><form method="post" action="/settings/tokens/{{.ID}}/delete" class="inline" data-confirm="Revoke this token? Systems using it will stop working.">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}"><button type="submit" class="btn btn-danger">Revoke</button></form></td>
+    </tr>{{end}}
+    </tbody>
+  </table></div>
+  {{end}}
+</section>
+
+<section class="card" aria-labelledby="h-new">
+  <h2 id="h-new">Create a token</h2>
+  <form method="post" action="/settings/tokens" novalidate>
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <div class="field{{if .Errors.name}} has-error{{end}}">
+      <label for="t-n">Name</label>
+      <input id="t-n" name="name" value="{{.Name}}" required maxlength="80" aria-describedby="e-tn">
+      <div id="e-tn">{{template "field_error" .Errors.name}}</div>
+    </div>
+    <div class="field{{if .Errors.scope}} has-error{{end}}">
+      <label for="t-s">Scope</label>
+      <select id="t-s" name="scope" aria-describedby="h-ts e-ts">
+        <option value="read"{{if eq .Scope "read"}} selected{{end}}>Read only</option>
+        <option value="write"{{if eq .Scope "write"}} selected{{end}}>Read and write</option>
+      </select>
+      <p id="h-ts" class="hint">Write tokens can create, update and delete items that were created through the API. They cannot change anything else.</p>
+      <div id="e-ts">{{template "field_error" .Errors.scope}}</div>
+    </div>
+    <button type="submit" class="btn btn-primary">Create token</button>
+  </form>
+</section>
+{{end}}
+{{end}}

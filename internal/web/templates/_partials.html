@@ -116,3 +116,11 @@
 </form>
 {{end}}
 {{end}}
+
+{{define "settings_nav"}}<nav class="subnav" aria-label="Settings sections">
+  <a href="/settings"{{if eq . "notifications"}} aria-current="page"{{end}}>Notifications</a>
+  <a href="/settings/probes"{{if eq . "probes"}} aria-current="page"{{end}}>TLS probes</a>
+  <a href="/settings/domains"{{if eq . "domains"}} aria-current="page"{{end}}>Domains</a>
+  <a href="/settings/tokens"{{if eq . "tokens"}} aria-current="page"{{end}}>API tokens</a>
+  <a href="/settings/users"{{if eq . "users"}} aria-current="page"{{end}}>Users</a>
+</nav>{{end}}

@@ -4,7 +4,7 @@
   <h1>{{.Item.Name}}</h1>
   <div class="actions">
     {{if not .ReadOnly}}<a class="btn" href="/items/{{.Item.ID}}/edit">Edit</a>{{end}}
-    {{if $.User.IsAdmin}}<a class="btn btn-danger" href="/items/{{.Item.ID}}/delete">Delete</a>{{end}}
+    {{if and $.User.IsAdmin (not .ReadOnly)}}<a class="btn btn-danger" href="/items/{{.Item.ID}}/delete">Delete</a>{{end}}
   </div>
 </div>
 <p>{{template "status_badge" .Item.Status}} <span class="muted">Expires {{fmtDate .Item.ExpiryDate}} ({{.Item.DaysText}})</span></p>

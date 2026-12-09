@@ -399,16 +399,23 @@ func (s *Server) itemDeleteConfirm(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if it.Source != model.SourceUI {
+		s.renderError(w, r, http.StatusForbidden, "Read-only item", "This item is managed by "+it.Source+" and cannot be deleted here.")
+		return
+	}
 	s.render(w, r, http.StatusOK, "item_delete", s.page(r, "Delete "+it.Name, "items", it))
 }
 
 func (s *Server) itemDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := itemID(r)
+	it, ok := s.loadItem(w, r)
 	if !ok {
-		s.renderError(w, r, http.StatusNotFound, "Item not found", "That item does not exist.")
 		return
 	}
-	if err := s.opt.Store.DeleteItem(r.Context(), id); err != nil {
+	if it.Source != model.SourceUI {
+		s.renderError(w, r, http.StatusForbidden, "Read-only item", "This item is managed by "+it.Source+" and cannot be deleted here.")
+		return
+	}
+	if err := s.opt.Store.DeleteItem(r.Context(), it.ID); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			s.renderError(w, r, http.StatusNotFound, "Item not found", "That item does not exist.")
 			return

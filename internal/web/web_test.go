@@ -17,6 +17,7 @@ import (
 	"github.com/Elanchezhiyan-P/expirivo/internal/notify"
 	"github.com/Elanchezhiyan-P/expirivo/internal/secrets"
 	"github.com/Elanchezhiyan-P/expirivo/internal/store"
+	"github.com/Elanchezhiyan-P/expirivo/internal/testutil"
 )
 
 const testPassword = "correct horse battery"
@@ -29,20 +30,26 @@ type env struct {
 	allow   bool
 }
 
-func newEnv(t *testing.T, allowPrivate bool) *env {
+func newEnv(t *testing.T, allowPrivate bool) *env { return newEnvWith(t, allowPrivate, nil) }
+
+func newEnvWith(t *testing.T, allowPrivate bool, mod func(*Options)) *env {
 	t.Helper()
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "w.db"))
+	st, err := store.Open(context.Background(), filepath.Join(testutil.TempDir(t), "w.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	box, _ := secrets.NewBox(make([]byte, 32))
 	clock := engine.ClockFunc(func() time.Time { return time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC) })
-	srv, err := New(Options{
+	opt := Options{
 		Store: st, Box: box, Clock: clock, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Hasher: auth.NewHasher(auth.Params{MemoryKiB: 64, Time: 1, Threads: 1, KeyLen: 32, SaltLen: 16}, 2),
 		Notify: notify.Options{AllowPrivateTargets: allowPrivate}, Version: "test",
-	})
+	}
+	if mod != nil {
+		mod(&opt)
+	}
+	srv, err := New(opt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,4 +416,19 @@ func TestSettingsThresholds(t *testing.T) {
 	if v, _ := e.st.GetSetting(context.Background(), "default_thresholds", ""); v != "60,5" {
 		t.Fatalf("stored thresholds = %q", v)
 	}
+}
+
+// doRaw sends a request with a raw string body (used for JSON).
+func (e *env) doRaw(method, path, body string, hdr map[string]string) resp {
+	e.t.Helper()
+	req := httptest.NewRequestWithContext(context.Background(), method, path, strings.NewReader(body))
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	for n, v := range e.cookies {
+		req.AddCookie(&http.Cookie{Name: n, Value: v})
+	}
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	return resp{rec}
 }

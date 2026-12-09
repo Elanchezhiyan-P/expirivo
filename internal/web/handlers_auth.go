@@ -94,6 +94,7 @@ func (s *Server) setupSubmit(w http.ResponseWriter, r *http.Request) {
 }
 
 type loginForm struct {
+	OIDC     string // display name of the SSO provider, empty when disabled
 	Username string
 	Error    string
 }
@@ -143,18 +144,12 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 			_ = s.opt.Store.UpdatePasswordHash(r.Context(), u.ID, h)
 		}
 	}
-	token, hash, err := auth.NewToken()
-	if err != nil {
-		s.renderError(w, r, http.StatusInternalServerError, "Sign in failed", "Could not create a session.")
-		return
-	}
-	if err := s.opt.Store.CreateSession(r.Context(), hash, u.ID, s.opt.SessionTTL); err != nil {
+	if err := s.startSession(w, r, u); err != nil {
 		s.renderError(w, r, http.StatusInternalServerError, "Sign in failed", "Could not create a session.")
 		return
 	}
 	s.limiter.Reset(ipKey)
 	s.limiter.Reset(userKey)
-	s.setSessionCookie(w, token)
 	s.redirect(w, r, "/")
 }
 

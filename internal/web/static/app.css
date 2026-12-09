@@ -164,3 +164,7 @@ tbody th { font-weight: 600; }
   main { padding: .75rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+code.token { display: inline-block; margin-top: .4rem; padding: .35rem .5rem; background: var(--surface); border: 1px solid currentColor; border-radius: var(--radius); overflow-wrap: anywhere; user-select: all; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 1rem 0; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; }

@@ -19,6 +19,7 @@ import (
 	"github.com/Elanchezhiyan-P/expirivo/internal/config"
 	"github.com/Elanchezhiyan-P/expirivo/internal/engine"
 	"github.com/Elanchezhiyan-P/expirivo/internal/notify"
+	"github.com/Elanchezhiyan-P/expirivo/internal/oidc"
 	"github.com/Elanchezhiyan-P/expirivo/internal/scheduler"
 	"github.com/Elanchezhiyan-P/expirivo/internal/secrets"
 	"github.com/Elanchezhiyan-P/expirivo/internal/store"
@@ -32,6 +33,8 @@ const usage = `Usage: expirivo <command> [flags]
 
 Commands:
   serve        Run the web UI and the in-process scheduler
+  check        Refresh sources, evaluate all items once, send due alerts, exit
+               (0 ok, 1 an item is expired or due within 7 days, 2 error)
   genkey       Print a new random master key (base64)
   rotate-key   Re-encrypt stored secrets: EXPIRIVO_MASTER_KEY_OLD -> EXPIRIVO_MASTER_KEY
   healthcheck  Probe /healthz on the local server (for container health checks)
@@ -53,6 +56,13 @@ func main() {
 	switch os.Args[1] {
 	case "serve":
 		err = runServe(ctx, os.Args[2:])
+	case "check":
+		var code int
+		if code, err = runCheck(ctx, os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+		}
+		stop()
+		os.Exit(code)
 	case "genkey":
 		var k string
 		if k, err = secrets.GenerateKey(); err == nil {
@@ -117,18 +127,36 @@ func runServe(ctx context.Context, args []string) error {
 	}
 	defer func() { _ = st.Close() }()
 
-	notifyOpts := notify.Options{AllowPrivateTargets: cfg.AllowPrivateTargets}
-	srv, err := web.New(web.Options{
-		Store: st, Box: box, Hasher: auth.NewHasher(auth.DefaultParams, 2), Clock: engine.SystemClock(),
-		Location: cfg.Location, Log: log, Notify: notifyOpts, TrustProxy: cfg.TrustProxy, Version: version,
-	})
+	var oidcProv *oidc.Provider
+	if cfg.OIDCIssuer != "" {
+		oc := oidc.Config{
+			Issuer: cfg.OIDCIssuer, ClientID: cfg.OIDCClientID, ClientSecret: cfg.OIDCClientSecret,
+			RedirectURL: cfg.BaseURL + "/auth/oidc/callback", Name: cfg.OIDCName,
+		}
+		if err := oc.Validate(); err != nil {
+			return err
+		}
+		oidcProv = oidc.New(oc)
+	}
+
+	sources, err := buildSources(cfg, st)
 	if err != nil {
 		return err
 	}
-
+	notifyOpts := notify.Options{AllowPrivateTargets: cfg.AllowPrivateTargets}
 	sched := &scheduler.Scheduler{
 		Store: st, Box: box, Clock: engine.SystemClock(), Location: cfg.Location,
 		Notify: notifyOpts, BaseURL: cfg.BaseURL, Log: log, Interval: cfg.SchedulerInterval,
+		Sources: sources,
+	}
+
+	srv, err := web.New(web.Options{
+		Store: st, Box: box, Hasher: auth.NewHasher(auth.DefaultParams, 2), Clock: engine.SystemClock(),
+		Location: cfg.Location, Log: log, Notify: notifyOpts, TrustProxy: cfg.TrustProxy, Version: version,
+		RefreshSource: sched.RefreshByName, OIDC: oidcProv, OIDCAutoCreate: cfg.OIDCAutoCreate,
+	})
+	if err != nil {
+		return err
 	}
 
 	httpSrv := &http.Server{

@@ -14,6 +14,7 @@ import (
 	"github.com/Elanchezhiyan-P/expirivo/internal/auth"
 	"github.com/Elanchezhiyan-P/expirivo/internal/engine"
 	"github.com/Elanchezhiyan-P/expirivo/internal/notify"
+	"github.com/Elanchezhiyan-P/expirivo/internal/oidc"
 	"github.com/Elanchezhiyan-P/expirivo/internal/secrets"
 	"github.com/Elanchezhiyan-P/expirivo/internal/store"
 )
@@ -35,21 +36,28 @@ type Options struct {
 	Notify     notify.Options
 	TrustProxy bool
 	Version    string
+	// RefreshSource runs a discovery source immediately ("probe now").
+	RefreshSource func(ctx context.Context, name string) error
+	// OIDC enables single sign-on when non-nil.
+	OIDC           *oidc.Provider
+	OIDCAutoCreate bool
 	// SessionTTL defaults to 24 hours.
 	SessionTTL time.Duration
 }
 
 // Server serves the web UI.
 type Server struct {
-	opt       Options
-	pages     map[string]*template.Template
-	limiter   *auth.Limiter
-	setupDone atomic.Bool
+	opt         Options
+	pages       map[string]*template.Template
+	limiter     *auth.Limiter
+	oidcLimiter *auth.Limiter
+	apiLimiter  *auth.Limiter
+	setupDone   atomic.Bool
 }
 
 var pageNames = []string{
 	"setup", "login", "dashboard", "items", "item_form", "item_detail", "item_delete",
-	"settings", "channel_form", "users", "error",
+	"settings", "channel_form", "users", "error", "probes", "tokens",
 }
 
 // New builds a Server and parses its templates.
@@ -64,9 +72,11 @@ func New(opt Options) (*Server, error) {
 		opt.Location = time.UTC
 	}
 	s := &Server{
-		opt:     opt,
-		pages:   map[string]*template.Template{},
-		limiter: auth.NewLimiter(5, 15*time.Minute, opt.Clock.Now),
+		opt:         opt,
+		pages:       map[string]*template.Template{},
+		limiter:     auth.NewLimiter(5, 15*time.Minute, opt.Clock.Now),
+		oidcLimiter: auth.NewLimiter(30, time.Minute, opt.Clock.Now),
+		apiLimiter:  auth.NewLimiter(20, time.Minute, opt.Clock.Now),
 	}
 	sub, err := fs.Sub(templatesFS, "templates")
 	if err != nil {
@@ -94,6 +104,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /login", s.loginForm)
 	mux.HandleFunc("POST /login", s.loginSubmit)
 	mux.HandleFunc("POST /logout", s.logout)
+	mux.HandleFunc("GET /auth/oidc/login", s.oidcLogin)
+	mux.HandleFunc("GET /auth/oidc/callback", s.oidcCallback)
 
 	user := func(h http.HandlerFunc) http.Handler { return s.requireUser(h) }
 	admin := func(h http.HandlerFunc) http.Handler { return s.requireUser(s.requireAdmin(h)) }
@@ -116,6 +128,15 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /settings/channels/{id}", admin(s.channelUpdate))
 	mux.Handle("POST /settings/channels/{id}/delete", admin(s.channelDelete))
 	mux.Handle("POST /settings/channels/{id}/test", admin(s.channelTest))
+	for _, k := range []targetKind{tlsKind, rdapKind} {
+		mux.Handle("GET "+k.Path, admin(s.targetList(k)))
+		mux.Handle("POST "+k.Path, admin(s.targetCreate(k)))
+		mux.Handle("POST "+k.Path+"/refresh", admin(s.targetRefresh(k)))
+		mux.Handle("POST "+k.Path+"/{id}/delete", admin(s.targetDelete(k)))
+	}
+	mux.Handle("GET /settings/tokens", admin(s.tokens))
+	mux.Handle("POST /settings/tokens", admin(s.tokenCreate))
+	mux.Handle("POST /settings/tokens/{id}/delete", admin(s.tokenDelete))
 	mux.Handle("GET /settings/users", admin(s.users))
 	mux.Handle("POST /settings/users", admin(s.userCreate))
 	mux.Handle("POST /settings/users/{id}/role", admin(s.userRole))
@@ -126,10 +147,17 @@ func (s *Server) Handler() http.Handler {
 		s.renderError(w, r, http.StatusNotFound, "Page not found", "That page does not exist.")
 	})
 
-	var h http.Handler = mux
-	h = s.setupGate(h)
-	h = s.loadSession(h)
-	h = s.csrf(h)
+	// The browser UI uses cookies (setup gate, session, CSRF). The JSON API
+	// uses bearer tokens only and bypasses all three.
+	var ui http.Handler = mux
+	ui = s.setupGate(ui)
+	ui = s.loadSession(ui)
+	ui = s.csrf(ui)
+	root := http.NewServeMux()
+	root.Handle("/api/", s.apiHandler())
+	root.Handle("/", ui)
+
+	var h http.Handler = root
 	h = s.securityHeaders(h)
 	h = s.logRequests(h)
 	h = s.recoverPanics(h)
