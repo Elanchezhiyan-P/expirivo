@@ -1,0 +1,71 @@
+{{define "content"}}
+{{with .Data}}
+<h1>{{if .Editing}}Edit{{else}}New{{end}} {{if eq .Kind "smtp"}}SMTP{{else}}webhook{{end}} channel</h1>
+<form method="post" action="{{if .Editing}}/settings/channels/{{.ID}}{{else}}/settings/channels{{end}}" novalidate>
+  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+  <input type="hidden" name="kind" value="{{.Kind}}">
+  {{if .Errors}}<div class="alert alert-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>Fix the highlighted fields and try again.</div>{{end}}
+  <div class="field{{if .Errors.name}} has-error{{end}}">
+    <label for="c-name">Name</label>
+    <input id="c-name" name="name" value="{{.Name}}" required maxlength="80" aria-describedby="e-name">
+    <div id="e-name">{{template "field_error" .Errors.name}}</div>
+  </div>
+  {{if eq .Kind "webhook"}}
+  <div class="field{{if .Errors.webhook_url}} has-error{{end}}">
+    <label for="c-url">Webhook URL</label>
+    <input id="c-url" name="webhook_url" type="url" autocomplete="off" aria-describedby="h-url e-url" {{if not .SecretSaved}}required{{end}}>
+    <p id="h-url" class="hint">{{if .SecretSaved}}A URL is saved (encrypted). Leave blank to keep it, or enter a new one to replace it.{{else}}Slack, Teams or any endpoint that accepts a JSON POST. Stored encrypted.{{end}}</p>
+    <div id="e-url">{{template "field_error" .Errors.webhook_url}}</div>
+  </div>
+  {{else}}
+  <div class="field{{if .Errors.host}} has-error{{end}}">
+    <label for="c-host">SMTP host</label>
+    <input id="c-host" name="host" value="{{.Host}}" required aria-describedby="e-host">
+    <div id="e-host">{{template "field_error" .Errors.host}}</div>
+  </div>
+  <div class="field{{if .Errors.port}} has-error{{end}}">
+    <label for="c-port">Port</label>
+    <input id="c-port" name="port" value="{{.Port}}" required inputmode="numeric" aria-describedby="e-port">
+    <div id="e-port">{{template "field_error" .Errors.port}}</div>
+  </div>
+  <div class="field{{if .Errors.security}} has-error{{end}}">
+    <label for="c-sec">Connection security</label>
+    <select id="c-sec" name="security" aria-describedby="e-sec">
+      {{$s := .Security}}
+      <option value="starttls"{{if eq $s "starttls"}} selected{{end}}>STARTTLS (usually port 587)</option>
+      <option value="tls"{{if eq $s "tls"}} selected{{end}}>Implicit TLS (usually port 465)</option>
+      <option value="none"{{if eq $s "none"}} selected{{end}}>None (trusted networks only)</option>
+    </select>
+    <div id="e-sec">{{template "field_error" .Errors.security}}</div>
+  </div>
+  <div class="field">
+    <label for="c-user">Username (optional)</label>
+    <input id="c-user" name="username" value="{{.Username}}" autocomplete="off">
+  </div>
+  <div class="field">
+    <label for="c-pass">Password</label>
+    <input id="c-pass" name="password" type="password" autocomplete="new-password" aria-describedby="h-pass">
+    <p id="h-pass" class="hint">{{if .SecretSaved}}A password is saved (encrypted). Leave blank to keep it.{{else}}Stored encrypted with the master key.{{end}}</p>
+  </div>
+  <div class="field{{if .Errors.from}} has-error{{end}}">
+    <label for="c-from">From address</label>
+    <input id="c-from" name="from" value="{{.From}}" required aria-describedby="e-from">
+    <div id="e-from">{{template "field_error" .Errors.from}}</div>
+  </div>
+  <div class="field{{if .Errors.to}} has-error{{end}}">
+    <label for="c-to">Recipients</label>
+    <input id="c-to" name="to" value="{{.To}}" required aria-describedby="h-to e-to">
+    <p id="h-to" class="hint">Comma separated email addresses.</p>
+    <div id="e-to">{{template "field_error" .Errors.to}}</div>
+  </div>
+  {{end}}
+  <div class="field">
+    <label class="check"><input type="checkbox" name="enabled"{{if .Enabled}} checked{{end}}> Enabled</label>
+  </div>
+  <div class="actions">
+    <button type="submit" class="btn btn-primary">Save channel</button>
+    <a class="btn" href="/settings">Cancel</a>
+  </div>
+</form>
+{{end}}
+{{end}}

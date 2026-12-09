@@ -1,0 +1,77 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head"><h1>Users</h1></div>
+<nav class="subnav" aria-label="Settings sections"><a href="/settings">Notifications</a> <a href="/settings/users" aria-current="page">Users</a></nav>
+{{if .RowErr}}<div class="alert alert-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>{{.RowErr}}</div>{{end}}
+<div class="table-wrap"><table>
+  <caption class="visually-hidden">User accounts</caption>
+  <thead><tr><th scope="col">Username</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col">State</th><th scope="col">Actions</th></tr></thead>
+  <tbody>
+  {{range .Users}}<tr>
+    <th scope="row">{{.Username}}</th>
+    <td>{{if .Email}}{{.Email}}{{else}}-{{end}}</td>
+    <td>{{.Role}}</td>
+    <td>{{if .Disabled}}Disabled{{else}}Active{{end}}</td>
+    <td>
+      <div class="actions">
+        <form method="post" action="/settings/users/{{.ID}}/role" class="inline">
+          <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+          <input type="hidden" name="role" value="{{if eq .Role "admin"}}user{{else}}admin{{end}}">
+          <button type="submit" class="btn">Make {{if eq .Role "admin"}}user{{else}}admin{{end}}</button>
+        </form>
+        <form method="post" action="/settings/users/{{.ID}}/status" class="inline">
+          <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+          <input type="hidden" name="disabled" value="{{if .Disabled}}0{{else}}1{{end}}">
+          <button type="submit" class="btn">{{if .Disabled}}Enable{{else}}Disable{{end}}</button>
+        </form>
+      </div>
+      <form method="post" action="/settings/users/{{.ID}}/password" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+        <label class="visually-hidden" for="np-{{.ID}}">New password for {{.Username}}</label>
+        <input id="np-{{.ID}}" name="password" type="password" placeholder="New password" autocomplete="new-password">
+        <label class="visually-hidden" for="nc-{{.ID}}">Confirm new password for {{.Username}}</label>
+        <input id="nc-{{.ID}}" name="confirm" type="password" placeholder="Confirm" autocomplete="new-password">
+        <button type="submit" class="btn">Reset password</button>
+      </form>
+    </td>
+  </tr>{{end}}
+  </tbody>
+</table></div>
+
+<section class="card" aria-labelledby="h-new">
+  <h2 id="h-new">Add a user</h2>
+  {{with .Form}}
+  <form method="post" action="/settings/users" novalidate>
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <div class="field{{if .Errors.username}} has-error{{end}}">
+      <label for="n-u">Username</label>
+      <input id="n-u" name="username" value="{{.Username}}" required aria-describedby="e-nu">
+      <div id="e-nu">{{template "field_error" .Errors.username}}</div>
+    </div>
+    <div class="field{{if .Errors.email}} has-error{{end}}">
+      <label for="n-e">Email (optional)</label>
+      <input id="n-e" name="email" type="email" value="{{.Email}}" aria-describedby="e-ne">
+      <div id="e-ne">{{template "field_error" .Errors.email}}</div>
+    </div>
+    <div class="field{{if .Errors.role}} has-error{{end}}">
+      <label for="n-r">Role</label>
+      <select id="n-r" name="role"><option value="user">User</option><option value="admin">Administrator</option></select>
+      <div>{{template "field_error" .Errors.role}}</div>
+    </div>
+    <div class="field{{if .Errors.password}} has-error{{end}}">
+      <label for="n-p">Password</label>
+      <input id="n-p" name="password" type="password" required autocomplete="new-password" aria-describedby="h-np e-np">
+      <p id="h-np" class="hint">At least 12 characters.</p>
+      <div id="e-np">{{template "field_error" .Errors.password}}</div>
+    </div>
+    <div class="field{{if .Errors.confirm}} has-error{{end}}">
+      <label for="n-c">Confirm password</label>
+      <input id="n-c" name="confirm" type="password" required autocomplete="new-password" aria-describedby="e-nc">
+      <div id="e-nc">{{template "field_error" .Errors.confirm}}</div>
+    </div>
+    <button type="submit" class="btn btn-primary">Create user</button>
+  </form>
+  {{end}}
+</section>
+{{end}}
+{{end}}

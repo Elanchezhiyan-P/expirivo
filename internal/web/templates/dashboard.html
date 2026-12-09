@@ -1,0 +1,39 @@
+{{define "content"}}
+<h1>Dashboard</h1>
+{{with .Data}}
+{{if eq .Total 0}}
+<div class="empty">
+  <h2>Nothing is being tracked yet</h2>
+  <p>Add a TLS certificate, domain, API key or licence and Expirivo will alert you before it expires.</p>
+  <p><a class="btn btn-primary" href="/items/new">Add your first item</a></p>
+</div>
+{{else}}
+<ul class="tiles" aria-label="Items by status">
+  {{range .Tiles}}
+  <li><a class="tile tile-{{.Status}}" href="/items?status={{.Status}}">
+    <span class="tile-count">{{.Count}}</span>
+    <span class="tile-label">{{template "status_badge" .Status}}</span>
+  </a></li>
+  {{end}}
+</ul>
+<h2>Next to expire</h2>
+<div class="table-wrap">
+<table>
+  <caption class="visually-hidden">The ten items expiring soonest</caption>
+  <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Owner</th><th scope="col">Expires</th><th scope="col">Status</th></tr></thead>
+  <tbody>
+  {{range .Next}}
+  <tr>
+    <th scope="row"><a href="/items/{{.ID}}">{{.Name}}</a></th>
+    <td>{{typeLabel .Type}}</td>
+    <td>{{if .Owner}}{{.Owner}}{{else}}<span class="muted">-</span>{{end}}</td>
+    <td>{{fmtDate .ExpiryDate}}<br><span class="muted">{{.DaysText}}</span></td>
+    <td>{{template "status_badge" .Status}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{end}}
+{{end}}
+{{end}}

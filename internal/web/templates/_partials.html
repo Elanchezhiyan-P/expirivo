@@ -1,0 +1,118 @@
+{{define "status_badge"}}<span class="badge badge-{{.}}"><span class="badge-icon" aria-hidden="true"></span>{{statusText .}}</span>{{end}}
+
+{{define "field_error"}}{{if .}}<p class="field-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>{{.}}</p>{{end}}{{end}}
+
+{{define "items_table"}}
+<div id="items-table" aria-live="polite">
+{{if not .Items}}
+  <div class="empty">
+    {{if .Filtered}}
+      <h2>No matching items</h2>
+      <p>Nothing matches these filters. Try removing one, or <a href="/items">clear all filters</a>.</p>
+    {{else}}
+      <h2>No items yet</h2>
+      <p>Add the first certificate, domain, key or licence you want to keep an eye on.</p>
+      <p><a class="btn btn-primary" href="/items/new">Add an item</a></p>
+    {{end}}
+  </div>
+{{else}}
+  <p class="muted" role="status">{{.Total}} item{{if ne .Total 1}}s{{end}} &middot; page {{.Page}} of {{.Pages}}</p>
+  <div class="table-wrap">
+  <table>
+    <caption class="visually-hidden">Tracked items, sorted by the chosen order</caption>
+    <thead><tr>
+      <th scope="col">Name</th><th scope="col">Type</th><th scope="col">Owner</th>
+      <th scope="col">Tags</th><th scope="col">Expires</th><th scope="col">Status</th>
+    </tr></thead>
+    <tbody>
+    {{range .Items}}
+      <tr>
+        <th scope="row"><a href="/items/{{.ID}}">{{.Name}}</a></th>
+        <td>{{typeLabel .Type}}</td>
+        <td>{{if .Owner}}{{.Owner}}{{else}}<span class="muted">-</span>{{end}}</td>
+        <td>{{range .Tags}}<span class="tag">{{.}}</span> {{else}}<span class="muted">-</span>{{end}}</td>
+        <td>{{fmtDate .ExpiryDate}}<br><span class="muted">{{.DaysText}}</span></td>
+        <td>{{template "status_badge" .Status}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  <nav class="pager" aria-label="Pagination">
+    {{if .PrevURL}}<a class="btn" href="{{.PrevURL}}" hx-get="{{.PrevURL}}" hx-target="#items-table" hx-swap="outerHTML" hx-push-url="true">Previous</a>{{else}}<span class="btn btn-disabled" aria-disabled="true">Previous</span>{{end}}
+    {{if .NextURL}}<a class="btn" href="{{.NextURL}}" hx-get="{{.NextURL}}" hx-target="#items-table" hx-swap="outerHTML" hx-push-url="true">Next</a>{{else}}<span class="btn btn-disabled" aria-disabled="true">Next</span>{{end}}
+  </nav>
+{{end}}
+</div>
+{{end}}
+
+{{define "item_form"}}
+{{with .Data}}
+<form id="item-form" method="post" action="{{if .Editing}}/items/{{.ID}}{{else}}/items{{end}}"
+      hx-post="{{if .Editing}}/items/{{.ID}}{{else}}/items{{end}}" hx-target="#item-form" hx-swap="outerHTML" novalidate>
+  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+  {{if .Errors}}<div class="alert alert-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>Fix the highlighted fields and try again.</div>{{end}}
+
+  <div class="field{{if .Errors.name}} has-error{{end}}">
+    <label for="f-name">Name</label>
+    <input id="f-name" name="name" value="{{.Name}}" required maxlength="200" autocomplete="off"
+           aria-describedby="e-name"{{if .Errors.name}} aria-invalid="true"{{end}}>
+    <div id="e-name">{{template "field_error" .Errors.name}}</div>
+  </div>
+
+  <div class="field{{if .Errors.type}} has-error{{end}}">
+    <label for="f-type">Type</label>
+    <select id="f-type" name="type" aria-describedby="e-type">
+      {{$cur := .Type}}{{range .Types}}<option value="{{.}}"{{if eq . $cur}} selected{{end}}>{{typeLabel .}}</option>{{end}}
+    </select>
+    <div id="e-type">{{template "field_error" .Errors.type}}</div>
+  </div>
+
+  <div class="field{{if .Errors.expiry_date}} has-error{{end}}">
+    <label for="f-expiry">Expiry date</label>
+    <input id="f-expiry" name="expiry_date" type="date" value="{{.ExpiryDate}}" required
+           aria-describedby="h-expiry e-expiry"{{if .Errors.expiry_date}} aria-invalid="true"{{end}}>
+    <p id="h-expiry" class="hint">Format YYYY-MM-DD. An item that expires today still counts as active.</p>
+    <div id="e-expiry">{{template "field_error" .Errors.expiry_date}}</div>
+  </div>
+
+  <div class="field{{if .Errors.owner}} has-error{{end}}">
+    <label for="f-owner">Owner</label>
+    <input id="f-owner" name="owner" value="{{.Owner}}" maxlength="100" aria-describedby="e-owner">
+    <div id="e-owner">{{template "field_error" .Errors.owner}}</div>
+  </div>
+
+  <div class="field{{if .Errors.tags}} has-error{{end}}">
+    <label for="f-tags">Tags</label>
+    <input id="f-tags" name="tags" value="{{.Tags}}" aria-describedby="h-tags e-tags">
+    <p id="h-tags" class="hint">Comma separated, for example: production, payments.</p>
+    <div id="e-tags">{{template "field_error" .Errors.tags}}</div>
+  </div>
+
+  <div class="field{{if .Errors.renewal_link}} has-error{{end}}">
+    <label for="f-link">Renewal link</label>
+    <input id="f-link" name="renewal_link" type="url" value="{{.RenewalLink}}" maxlength="500" aria-describedby="e-link">
+    <div id="e-link">{{template "field_error" .Errors.renewal_link}}</div>
+  </div>
+
+  <div class="field{{if .Errors.thresholds}} has-error{{end}}">
+    <label for="f-thr">Alert thresholds (days before expiry)</label>
+    <input id="f-thr" name="thresholds" value="{{.Thresholds}}" aria-describedby="h-thr e-thr" inputmode="numeric">
+    <p id="h-thr" class="hint">Leave empty to use the default thresholds from Settings.</p>
+    <div id="e-thr">{{template "field_error" .Errors.thresholds}}</div>
+  </div>
+
+  <div class="field{{if .Errors.notes}} has-error{{end}}">
+    <label for="f-notes">Notes</label>
+    <textarea id="f-notes" name="notes" rows="4" maxlength="2000" aria-describedby="h-notes e-notes">{{.Notes}}</textarea>
+    <p id="h-notes" class="hint">Never paste secret values here. Expirivo stores metadata only.</p>
+    <div id="e-notes">{{template "field_error" .Errors.notes}}</div>
+  </div>
+
+  <div class="actions">
+    <button type="submit" class="btn btn-primary">{{if .Editing}}Save changes{{else}}Create item{{end}}</button>
+    <a class="btn" href="{{if .Editing}}/items/{{.ID}}{{else}}/items{{end}}">Cancel</a>
+  </div>
+</form>
+{{end}}
+{{end}}

@@ -1,0 +1,15 @@
+{{define "content"}}
+{{with .Data}}
+<section class="card narrow">
+  <h1>Delete this item?</h1>
+  <p>You are about to delete <strong>{{.Name}}</strong> and its alert history. This cannot be undone.</p>
+  <form method="post" action="/items/{{.ID}}/delete">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <div class="actions">
+      <button type="submit" class="btn btn-danger">Yes, delete it</button>
+      <a class="btn" href="/items/{{.ID}}">Cancel</a>
+    </div>
+  </form>
+</section>
+{{end}}
+{{end}}

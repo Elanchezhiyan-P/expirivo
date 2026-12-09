@@ -1,0 +1,58 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head"><h1>Settings</h1></div>
+<nav class="subnav" aria-label="Settings sections"><a href="/settings" aria-current="page">Notifications</a> <a href="/settings/users">Users</a></nav>
+
+<section aria-labelledby="h-thr">
+  <h2 id="h-thr">Default thresholds</h2>
+  <form method="post" action="/settings/thresholds" class="inline-form">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <div class="field{{if .ThresholdsErr}} has-error{{end}}">
+      <label for="thr">Days before expiry</label>
+      <input id="thr" name="thresholds" value="{{.Thresholds}}" aria-describedby="h-t e-t" inputmode="numeric">
+      <p id="h-t" class="hint">Comma separated, for example 30,14,7,1. One more alert is sent when an item has expired.</p>
+      <div id="e-t">{{template "field_error" .ThresholdsErr}}</div>
+    </div>
+    <button type="submit" class="btn btn-primary">Save thresholds</button>
+  </form>
+</section>
+
+<section aria-labelledby="h-ch">
+  <div class="page-head">
+    <h2 id="h-ch">Notification channels</h2>
+    <div class="actions">
+      <a class="btn" href="/settings/channels/new?kind=webhook">Add webhook</a>
+      <a class="btn" href="/settings/channels/new?kind=smtp">Add SMTP</a>
+    </div>
+  </div>
+  {{if not .Channels}}
+  <div class="empty"><h3>No channels yet</h3><p>Without a channel, Expirivo cannot send alerts. Add a webhook (Slack, Teams) or an SMTP email channel.</p></div>
+  {{else}}
+  <div class="table-wrap"><table>
+    <caption class="visually-hidden">Configured notification channels</caption>
+    <thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">State</th><th scope="col">Actions</th></tr></thead>
+    <tbody>
+    {{range .Channels}}<tr>
+      <th scope="row">{{.Name}}</th>
+      <td>{{.Kind}}</td>
+      <td>{{if .Enabled}}Enabled{{else}}Disabled{{end}}</td>
+      <td>
+        <div class="actions">
+          <button type="button" class="btn" hx-post="/settings/channels/{{.ID}}/test" hx-target="#test-{{.ID}}" hx-swap="innerHTML">Send test</button>
+          <a class="btn" href="/settings/channels/{{.ID}}/edit">Edit</a>
+          <form method="post" action="/settings/channels/{{.ID}}/delete" class="inline" data-confirm="Delete this channel?">
+            <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+            <button type="submit" class="btn btn-danger">Delete</button>
+          </form>
+        </div>
+        <div id="test-{{.ID}}" class="test-result" role="status" aria-live="polite"></div>
+      </td>
+    </tr>{{end}}
+    </tbody>
+  </table></div>
+  {{end}}
+</section>
+{{end}}
+{{end}}
+
+{{define "test_result"}}<span class="{{if .OK}}result-ok{{else}}result-fail{{end}}">{{if .OK}}OK: {{else}}Failed: {{end}}{{.Message}}</span>{{end}}

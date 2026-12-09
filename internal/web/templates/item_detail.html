@@ -1,0 +1,41 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <h1>{{.Item.Name}}</h1>
+  <div class="actions">
+    {{if not .ReadOnly}}<a class="btn" href="/items/{{.Item.ID}}/edit">Edit</a>{{end}}
+    {{if $.User.IsAdmin}}<a class="btn btn-danger" href="/items/{{.Item.ID}}/delete">Delete</a>{{end}}
+  </div>
+</div>
+<p>{{template "status_badge" .Item.Status}} <span class="muted">Expires {{fmtDate .Item.ExpiryDate}} ({{.Item.DaysText}})</span></p>
+{{if .ReadOnly}}<div class="alert alert-info" role="note"><span class="alert-icon" aria-hidden="true"></span>This item is managed by {{.Item.Source}} and is read-only here.</div>{{end}}
+<dl class="meta">
+  <dt>Type</dt><dd>{{typeLabel .Item.Type}}</dd>
+  <dt>Owner</dt><dd>{{if .Item.Owner}}{{.Item.Owner}}{{else}}-{{end}}</dd>
+  <dt>Tags</dt><dd>{{range .Item.Tags}}<span class="tag">{{.}}</span> {{else}}-{{end}}</dd>
+  <dt>Expiry date</dt><dd>{{isoDate .Item.ExpiryDate}}</dd>
+  <dt>Source</dt><dd>{{.Item.Source}}</dd>
+  <dt>Alert thresholds</dt><dd>{{thr .Thresholds}} days before expiry {{if .Custom}}(custom for this item){{else}}(defaults){{end}}</dd>
+  <dt>Renewal link</dt><dd>{{if .Item.RenewalLink}}<a href="{{.Item.RenewalLink}}" rel="noopener noreferrer">{{.Item.RenewalLink}}</a>{{else}}-{{end}}</dd>
+  <dt>Notes</dt><dd class="pre">{{if .Item.Notes}}{{.Item.Notes}}{{else}}-{{end}}</dd>
+  <dt>Created</dt><dd>{{fmtTime .Item.CreatedAt}}</dd>
+  <dt>Updated</dt><dd>{{fmtTime .Item.UpdatedAt}}</dd>
+</dl>
+<h2>Alert history</h2>
+{{if .Alerts}}
+<div class="table-wrap"><table>
+  <caption class="visually-hidden">Alerts sent for this item</caption>
+  <thead><tr><th scope="col">When</th><th scope="col">Threshold</th><th scope="col">For expiry date</th><th scope="col">Channel</th><th scope="col">Result</th></tr></thead>
+  <tbody>
+  {{range .Alerts}}<tr>
+    <td>{{fmtTime .SentAt}}</td><td>{{thrLabel .Threshold}}</td><td>{{isoDate .ExpiryDate}}</td><td>{{.ChannelName}}</td>
+    <td>{{if eq .Status "sent"}}Sent{{else}}Failed (attempt {{.Attempts}}){{if .Error}}: {{.Error}}{{end}}{{end}}</td>
+  </tr>{{end}}
+  </tbody>
+</table></div>
+{{else}}
+<div class="empty"><p>No alerts have been sent for this item yet.</p></div>
+{{end}}
+<p><a href="/items">Back to items</a></p>
+{{end}}
+{{end}}
