@@ -1,0 +1,10 @@
+/bin/
+/dist/
+*.db
+*.db-wal
+*.db-shm
+master.key
+*.key
+.env
+.claude/
+coverage.out
