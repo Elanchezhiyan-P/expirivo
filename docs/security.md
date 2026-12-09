@@ -50,7 +50,17 @@ Webhook channels make HTTP requests to a URL chosen by an administrator. That is
 - Set `EXPIRIVO_ALLOW_PRIVATE_TARGETS=true` only if you deliberately post to internal services, and then restrict egress at the network level.
 - Error messages never include the webhook URL.
 
-The TLS probe planned for M2 makes outbound connections to user-supplied hosts too. It will be admin-only and use the same address guard.
+The TLS probe also makes outbound connections to hosts that administrators enter. It is admin-only and uses the same address guard (`internal/netguard`), including for IP literals and DNS names that resolve to private addresses. RDAP lookups only reach servers named by the IANA bootstrap file and use the guard as well. Microsoft Graph and login endpoints are fixed hosts. The OIDC issuer is operator configuration, not user input.
+
+The TLS probe deliberately does not verify the certificate chain (it reads the expiry date of whatever is presented), so a probe result says nothing about trust.
+
+## API tokens
+
+Tokens are `exp_` plus 32 random bytes, stored as SHA-256 hashes, shown once, scoped `read` or `write`, and revocable. Write tokens can only manage items created through the API. Failed attempts are rate limited per address. The API ignores cookies, so browser sessions cannot be used against it and CSRF does not apply. See [api.md](api.md).
+
+## Single sign-on
+
+PKCE, state bound to the browser by a cookie, nonce, and signature, audience and expiry checks. The client secret is environment only. Accounts are linked by a verified email only when it matches exactly one local user. See [oidc.md](oidc.md).
 
 SMTP targets are chosen by administrators as well. Prefer network egress rules that only allow your mail relay.
 

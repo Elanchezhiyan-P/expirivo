@@ -21,7 +21,10 @@ Expirivo must be one static binary with one SQLite file, low memory, trivial hos
 |---|---|
 | `modernc.org/sqlite` | Pure-Go SQLite driver |
 | `golang.org/x/crypto` | Argon2id (the only non-stdlib crypto package allowed) |
-| `github.com/goccy/go-yaml` | Config file and, in M2, the YAML inventory |
+| `github.com/goccy/go-yaml` | Config file and the YAML inventory |
+| `github.com/coreos/go-oidc/v3` (M3) | OIDC discovery and ID token verification; see ADR 7 |
+| `golang.org/x/oauth2` (M3) | Authorization code exchange with PKCE, used by go-oidc |
+| `github.com/go-jose/go-jose/v4` (M3, tests and indirect) | JOSE primitives of go-oidc; tests use it to sign tokens in a mock provider |
 
 ## Consequences
 

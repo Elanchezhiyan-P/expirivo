@@ -3,6 +3,7 @@
 Self-hosted expiry tracker for DevOps teams. Track TLS certificates, domains, API keys, client secrets, licences, subscriptions and support contracts, and get alerted before they expire.
 
 - One static binary, one SQLite file, about 15 MB of memory at idle.
+- Sources: web UI, YAML inventory, TLS probe, RDAP domain expiry, Microsoft Entra ID app secrets and certificates, and a JSON API.
 - Server-rendered HTML with HTMX. No Node toolchain, no SPA, no CDN: everything is embedded and works offline.
 - Stores **metadata only** (name, type, owner, tags, expiry date, notes, renewal link). Never secret values.
 
@@ -16,9 +17,13 @@ Self-hosted expiry tracker for DevOps teams. Track TLS certificates, domains, AP
 |---|---|
 | ![Settings](docs/screenshots/settings.jpg) | ![Mobile](docs/screenshots/mobile-dark.jpg) |
 
+| TLS probes (read-only discovered items) | API tokens |
+|---|---|
+| ![TLS probes](docs/screenshots/tls-probes.jpg) | ![API tokens](docs/screenshots/api-tokens.jpg) |
+
 ## Status
 
-Milestone 1 (`serve` mode) is implemented. `check` mode, the YAML inventory and the TLS probe (M2), OIDC, RDAP and the JSON API (M3), and cloud discovery (M4) are planned. See [CHANGELOG.md](CHANGELOG.md).
+Milestones 1 to 4 are implemented: the web UI and scheduler, `check` mode with a YAML inventory and TLS probe, OIDC login with RDAP domain expiry and a JSON API, and Microsoft Entra ID discovery. Entra ID and OIDC are tested against mocks, not live services. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Five-minute quickstart
 
@@ -71,8 +76,30 @@ Environment variables, plus an optional YAML file (`--config` or `EXPIRIVO_CONFI
 | `EXPIRIVO_ALLOW_PRIVATE_TARGETS` | `false` | Let webhooks reach private, loopback and link-local addresses (see SSRF) |
 | `EXPIRIVO_TLS_CERT`, `EXPIRIVO_TLS_KEY` | empty | Terminate TLS 1.3 in-process |
 | `EXPIRIVO_LOG_LEVEL`, `EXPIRIVO_LOG_FORMAT` | `info`, `text` | `json` is available for log shippers |
+| `EXPIRIVO_INVENTORY` | empty | Path of a YAML inventory file ([docs/sources.md](docs/sources.md)) |
+| `EXPIRIVO_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME`, `_AUTO_CREATE` | empty | OpenID Connect login ([docs/oidc.md](docs/oidc.md)); needs `EXPIRIVO_BASE_URL` |
+| `EXPIRIVO_ENTRA_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET` | empty | Entra ID app secret and certificate discovery ([docs/sources.md](docs/sources.md)) |
 
-Commands: `serve`, `genkey`, `rotate-key`, `healthcheck`, `version`. Health endpoint: `GET /healthz`.
+Commands: `serve`, `check`, `genkey`, `rotate-key`, `healthcheck`, `version`. Health endpoint: `GET /healthz`.
+
+### Check mode for cron and CI
+
+`expirivo check` loads the same configuration, refreshes every source, evaluates all items once, sends due alerts, prints a one-line summary and exits:
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Nothing needs attention |
+| 1 | At least one item is expired or due within 7 days |
+| 2 | Operational problem: configuration error, failed delivery, or a source that could not refresh |
+
+It uses the same database and the same "fire once" records as `serve`, so running both never double-sends.
+
+### Integrations
+
+- [Item sources](docs/sources.md): YAML inventory, TLS probe, RDAP domains, Entra ID.
+- [JSON API](docs/api.md) with bearer tokens, for dashboards and automation.
+- [Single sign-on](docs/oidc.md).
+
 
 ## How alerts work
 

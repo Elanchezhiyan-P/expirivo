@@ -4,6 +4,23 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added (Milestone 4)
+
+- Microsoft Entra ID discovery: client secrets and certificates of app registrations, through Microsoft Graph (`Application.Read.All`).
+
+### Added (Milestone 3)
+
+- OpenID Connect login (authorization code with PKCE, state, nonce), with link-by-verified-email and optional auto-create.
+- RDAP domain expiry source, managed in Settings > Domains.
+- JSON API under `/api/v1` with scoped bearer tokens managed in Settings > API tokens. Write tokens manage only API-created items.
+
+### Added (Milestone 2)
+
+- `check` command with meaningful exit codes (0, 1, 2).
+- YAML inventory file whose items are read-only in the UI.
+- `Source` interface and a TLS probe source managed in Settings > TLS probes.
+- Shared `netguard` SSRF guard for webhooks, probes and RDAP.
+
 ### Added (Milestone 1)
 
 - `serve` mode: web UI with an in-process scheduler.

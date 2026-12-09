@@ -14,3 +14,10 @@ trust_proxy: false            # EXPIRIVO_TRUST_PROXY, honour X-Forwarded-* from 
 allow_private_targets: false  # EXPIRIVO_ALLOW_PRIVATE_TARGETS, see docs/security.md (SSRF)
 tls_cert: ""                  # EXPIRIVO_TLS_CERT, set with tls_key to terminate TLS 1.3 in-process
 tls_key: ""                   # EXPIRIVO_TLS_KEY
+inventory_file: ""            # EXPIRIVO_INVENTORY, see docs/sources.md
+oidc_issuer: ""               # EXPIRIVO_OIDC_ISSUER, see docs/oidc.md (client secret: EXPIRIVO_OIDC_CLIENT_SECRET only)
+oidc_client_id: ""            # EXPIRIVO_OIDC_CLIENT_ID
+oidc_name: "Company SSO"      # EXPIRIVO_OIDC_NAME
+oidc_auto_create: false       # EXPIRIVO_OIDC_AUTO_CREATE
+entra_tenant_id: ""           # EXPIRIVO_ENTRA_TENANT_ID (client secret: EXPIRIVO_ENTRA_CLIENT_SECRET only)
+entra_client_id: ""           # EXPIRIVO_ENTRA_CLIENT_ID
