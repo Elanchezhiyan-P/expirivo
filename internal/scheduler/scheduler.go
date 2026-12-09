@@ -12,6 +12,7 @@ import (
 	"github.com/Elanchezhiyan-P/expirivo/internal/model"
 	"github.com/Elanchezhiyan-P/expirivo/internal/notify"
 	"github.com/Elanchezhiyan-P/expirivo/internal/secrets"
+	"github.com/Elanchezhiyan-P/expirivo/internal/source"
 	"github.com/Elanchezhiyan-P/expirivo/internal/store"
 )
 
@@ -28,6 +29,12 @@ type Scheduler struct {
 	BaseURL  string
 	Log      *slog.Logger
 	Interval time.Duration
+
+	// Sources are refreshed before each evaluation. ForceSources ignores their
+	// throttling (check mode).
+	Sources      []source.Source
+	ForceSources bool
+	ref          refresher
 }
 
 // Summary describes one evaluation pass.
@@ -38,6 +45,8 @@ type Summary struct {
 	Sent     int
 	Failed   int
 	Channels int
+	// SourceErrors counts sources that failed to refresh.
+	SourceErrors int
 }
 
 // DefaultThresholds loads the configured default thresholds.
@@ -86,6 +95,7 @@ func (s *Scheduler) tick(ctx context.Context) {
 // delivered yet for its (item, threshold, expiry date, channel) key.
 func (s *Scheduler) RunOnce(ctx context.Context) (Summary, error) {
 	var sum Summary
+	sum.SourceErrors = s.Refresh(ctx, s.ForceSources)
 	items, err := s.Store.AllItems(ctx)
 	if err != nil {
 		return sum, fmt.Errorf("load items: %w", err)

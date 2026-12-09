@@ -71,6 +71,7 @@ type Item struct {
 	Tags        []string
 	ExpiryDate  time.Time // UTC midnight of the expiry calendar date
 	Source      string
+	ExternalID  string
 	Notes       string
 	RenewalLink string
 	Thresholds  []int // per-item override; empty means use defaults
@@ -180,3 +181,45 @@ func (e *ThresholdError) Error() string {
 
 // DefaultThresholds are used when neither the item nor settings override them.
 var DefaultThresholds = []int{30, 14, 7, 1}
+
+// Discovered is an item reported by a Source (inventory file, TLS probe, cloud
+// discovery). ExternalID must be stable across runs for the same real thing.
+type Discovered struct {
+	ExternalID  string
+	Name        string
+	Type        string
+	Owner       string
+	Tags        []string
+	ExpiryDate  time.Time // UTC midnight
+	Notes       string
+	RenewalLink string
+	Thresholds  []int
+}
+
+// Probe target kinds.
+const (
+	TargetTLS  = "tls"
+	TargetRDAP = "rdap"
+)
+
+// Target is something an admin asked Expirivo to look up: a TLS endpoint
+// (host:port) or a domain name for RDAP.
+type Target struct {
+	ID          int64
+	Kind        string
+	Value       string // "host:port" for tls, a domain name for rdap
+	Owner       string
+	Tags        []string
+	LastChecked time.Time
+	LastError   string
+	CreatedAt   time.Time
+}
+
+// Item sources besides the UI.
+const (
+	SourceInventory = "inventory"
+	SourceTLSProbe  = "tls-probe"
+	SourceRDAP      = "rdap"
+	SourceEntra     = "entra"
+	SourceAPI       = "api"
+)

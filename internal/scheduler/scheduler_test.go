@@ -16,6 +16,7 @@ import (
 	"github.com/Elanchezhiyan-P/expirivo/internal/notify"
 	"github.com/Elanchezhiyan-P/expirivo/internal/secrets"
 	"github.com/Elanchezhiyan-P/expirivo/internal/store"
+	"github.com/Elanchezhiyan-P/expirivo/internal/testutil"
 )
 
 type fixture struct {
@@ -38,7 +39,7 @@ func newFixture(t *testing.T, expiry string) *fixture {
 	t.Cleanup(srv.Close)
 
 	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "s.db"))
+	st, err := store.Open(ctx, filepath.Join(testutil.TempDir(t), "s.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

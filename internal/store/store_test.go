@@ -9,11 +9,12 @@ import (
 
 	"github.com/Elanchezhiyan-P/expirivo/internal/engine"
 	"github.com/Elanchezhiyan-P/expirivo/internal/model"
+	"github.com/Elanchezhiyan-P/expirivo/internal/testutil"
 )
 
 func open(t *testing.T) *Store {
 	t.Helper()
-	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "test.db"))
+	s, err := Open(context.Background(), filepath.Join(testutil.TempDir(t), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +28,7 @@ func day(s string) time.Time {
 }
 
 func TestMigrationsIdempotentAndWAL(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "m.db")
+	path := filepath.Join(testutil.TempDir(t), "m.db")
 	ctx := context.Background()
 	s, err := Open(ctx, path)
 	if err != nil {
@@ -45,8 +46,9 @@ func TestMigrationsIdempotentAndWAL(t *testing.T) {
 	defer func() { _ = s2.Close() }()
 	var n int
 	_ = s2.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&n)
-	if n != 1 {
-		t.Fatalf("schema_migrations rows = %d, want 1", n)
+	entries, _ := migrationsFS.ReadDir("migrations")
+	if n != len(entries) {
+		t.Fatalf("schema_migrations rows = %d, want %d", n, len(entries))
 	}
 }
 

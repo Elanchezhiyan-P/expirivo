@@ -65,3 +65,23 @@ func TestMasterKeyComesOnlyFromEnv(t *testing.T) {
 		t.Fatalf("master key = %q, must come from env", c.MasterKey)
 	}
 }
+
+func TestExampleConfigFileLoads(t *testing.T) {
+	c, err := Load("../../expirivo.example.yaml", env(nil))
+	if err != nil {
+		t.Fatalf("the shipped example config must load: %v", err)
+	}
+	if c.OIDCName != "Company SSO" || c.SchedulerInterval != 15*time.Minute || c.OIDCAutoCreate {
+		t.Fatalf("example values not applied: %+v", c)
+	}
+}
+
+func TestIntegrationSecretsOnlyFromEnv(t *testing.T) {
+	c, err := Load("", env(map[string]string{
+		"EXPIRIVO_OIDC_CLIENT_SECRET": "o", "EXPIRIVO_ENTRA_CLIENT_SECRET": "e", "EXPIRIVO_ENTRA_TENANT_ID": "t",
+		"EXPIRIVO_OIDC_AUTO_CREATE": "true",
+	}))
+	if err != nil || c.OIDCClientSecret != "o" || c.EntraClientSecret != "e" || c.EntraTenantID != "t" || !c.OIDCAutoCreate {
+		t.Fatalf("%+v %v", c, err)
+	}
+}

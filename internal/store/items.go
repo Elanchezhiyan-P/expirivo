@@ -12,13 +12,13 @@ import (
 	"github.com/Elanchezhiyan-P/expirivo/internal/model"
 )
 
-const itemCols = `id, name, type, owner, expiry_date, source, notes, renewal_link, thresholds, created_at, updated_at`
+const itemCols = `id, name, type, owner, expiry_date, source, external_id, notes, renewal_link, thresholds, created_at, updated_at`
 
 func scanItem(sc interface{ Scan(...any) error }) (*model.Item, error) {
 	var it model.Item
 	var expiry, thr string
 	var created, updated int64
-	if err := sc.Scan(&it.ID, &it.Name, &it.Type, &it.Owner, &expiry, &it.Source, &it.Notes,
+	if err := sc.Scan(&it.ID, &it.Name, &it.Type, &it.Owner, &expiry, &it.Source, &it.ExternalID, &it.Notes,
 		&it.RenewalLink, &thr, &created, &updated); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound

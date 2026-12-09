@@ -27,11 +27,22 @@ type Config struct {
 	TrustProxy          bool          `yaml:"trust_proxy"`
 	AllowPrivateTargets bool          `yaml:"allow_private_targets"`
 	BaseURL             string        `yaml:"base_url"`
+	InventoryFile       string        `yaml:"inventory_file"`
+	OIDCIssuer          string        `yaml:"oidc_issuer"`
+	OIDCClientID        string        `yaml:"oidc_client_id"`
+	OIDCName            string        `yaml:"oidc_name"`
+	OIDCAutoCreate      bool          `yaml:"oidc_auto_create"`
+	EntraTenantID       string        `yaml:"entra_tenant_id"`
+	EntraClientID       string        `yaml:"entra_client_id"`
 
 	// Master key sources. The key itself is never read from the YAML file.
 	MasterKey     string `yaml:"-"`
 	MasterKeyFile string `yaml:"-"`
 	MasterKeyOld  string `yaml:"-"`
+
+	// Secrets for external integrations come only from the environment.
+	OIDCClientSecret  string `yaml:"-"`
+	EntraClientSecret string `yaml:"-"`
 
 	Location *time.Location `yaml:"-"`
 }
@@ -87,6 +98,14 @@ func applyEnv(c *Config, getenv func(string) string) error {
 	str("EXPIRIVO_LOG_LEVEL", &c.LogLevel)
 	str("EXPIRIVO_LOG_FORMAT", &c.LogFormat)
 	str("EXPIRIVO_BASE_URL", &c.BaseURL)
+	str("EXPIRIVO_INVENTORY", &c.InventoryFile)
+	str("EXPIRIVO_OIDC_ISSUER", &c.OIDCIssuer)
+	str("EXPIRIVO_OIDC_CLIENT_ID", &c.OIDCClientID)
+	str("EXPIRIVO_OIDC_NAME", &c.OIDCName)
+	str("EXPIRIVO_ENTRA_TENANT_ID", &c.EntraTenantID)
+	str("EXPIRIVO_ENTRA_CLIENT_ID", &c.EntraClientID)
+	c.EntraClientSecret = getenv("EXPIRIVO_ENTRA_CLIENT_SECRET")
+	c.OIDCClientSecret = getenv("EXPIRIVO_OIDC_CLIENT_SECRET")
 	c.MasterKey = getenv("EXPIRIVO_MASTER_KEY")
 	c.MasterKeyFile = getenv("EXPIRIVO_MASTER_KEY_FILE")
 	c.MasterKeyOld = getenv("EXPIRIVO_MASTER_KEY_OLD")
@@ -100,6 +119,7 @@ func applyEnv(c *Config, getenv func(string) string) error {
 	for key, dst := range map[string]*bool{
 		"EXPIRIVO_TRUST_PROXY":           &c.TrustProxy,
 		"EXPIRIVO_ALLOW_PRIVATE_TARGETS": &c.AllowPrivateTargets,
+		"EXPIRIVO_OIDC_AUTO_CREATE":      &c.OIDCAutoCreate,
 	} {
 		if v := getenv(key); v != "" {
 			b, err := strconv.ParseBool(v)

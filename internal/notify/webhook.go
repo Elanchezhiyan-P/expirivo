@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"net/url"
-	"syscall"
 	"time"
+
+	"github.com/Elanchezhiyan-P/expirivo/internal/netguard"
 )
 
 func mimeQ(s string) string { return mime.QEncoding.Encode("utf-8", s) }
@@ -39,7 +39,7 @@ func newWebhook(rawURL string, opt Options) (Notifier, error) {
 	if err := ValidateWebhookURL(rawURL); err != nil {
 		return nil, fmt.Errorf("webhook: %w", err)
 	}
-	return &webhookNotifier{url: rawURL, client: newGuardedClient(opt.AllowPrivateTargets)}, nil
+	return &webhookNotifier{url: rawURL, client: netguard.HTTPClient(opt.AllowPrivateTargets, 20*time.Second)}, nil
 }
 
 func (w *webhookNotifier) Kind() string { return "webhook" }
@@ -96,39 +96,4 @@ func (w *webhookNotifier) Send(ctx context.Context, m Message) error {
 		return fmt.Errorf("webhook returned HTTP %d", resp.StatusCode)
 	}
 	return nil
-}
-
-// newGuardedClient returns an HTTP client whose dialer rejects non-public
-// destinations unless allowPrivate is set. The check runs on the resolved IP
-// at connect time, so redirects and DNS rebinding cannot bypass it.
-func newGuardedClient(allowPrivate bool) *http.Client {
-	d := &net.Dialer{Timeout: 10 * time.Second}
-	if !allowPrivate {
-		d.Control = func(_, address string, _ syscall.RawConn) error {
-			host, _, err := net.SplitHostPort(address)
-			if err != nil {
-				return err
-			}
-			ip := net.ParseIP(host)
-			if ip == nil || isBlocked(ip) {
-				return errors.New("destination address is not allowed (private, loopback or link-local); see EXPIRIVO_ALLOW_PRIVATE_TARGETS")
-			}
-			return nil
-		}
-	}
-	return &http.Client{
-		Timeout:   20 * time.Second,
-		Transport: &http.Transport{DialContext: d.DialContext, TLSHandshakeTimeout: 10 * time.Second, MaxIdleConns: 2},
-		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
-			if len(via) >= 3 {
-				return errors.New("too many redirects")
-			}
-			return nil
-		},
-	}
-}
-
-func isBlocked(ip net.IP) bool {
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() || ip.IsUnspecified() || ip.IsInterfaceLocalMulticast()
 }

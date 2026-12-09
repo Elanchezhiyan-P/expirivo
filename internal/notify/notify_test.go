@@ -7,17 +7,19 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/Elanchezhiyan-P/expirivo/internal/netguard"
 )
 
 func TestIsBlocked(t *testing.T) {
 	blocked := []string{"127.0.0.1", "::1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "0.0.0.0", "fe80::1", "fc00::1"}
 	for _, s := range blocked {
-		if !isBlocked(net.ParseIP(s)) {
+		if !netguard.IsBlocked(net.ParseIP(s)) {
 			t.Errorf("%s should be blocked", s)
 		}
 	}
 	for _, s := range []string{"8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"} {
-		if isBlocked(net.ParseIP(s)) {
+		if netguard.IsBlocked(net.ParseIP(s)) {
 			t.Errorf("%s should be allowed", s)
 		}
 	}
