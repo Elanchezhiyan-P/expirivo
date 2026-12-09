@@ -1,0 +1,63 @@
+# Security model
+
+## What is stored
+
+Metadata only: name, type, owner, tags, expiry date, source, notes, renewal link. Expirivo has no field for secret values and the UI tells users not to paste them into notes.
+
+Usernames and emails are stored in plaintext because they are used for lookup. Protect the database file with host-level disk encryption and restrictive permissions (`chmod 600`, owned by the service user). The SQLite WAL files (`-wal`, `-shm`) live next to it and need the same protection.
+
+Backups: SQLite runs in WAL mode, so a file copy must include `expirivo.db-wal` and `expirivo.db-shm`, or use `sqlite3 expirivo.db ".backup copy.db"` for a consistent snapshot. Back up the master key separately from the database; the two together unlock saved secrets.
+
+## Passwords
+
+Argon2id with a unique random 16-byte salt per user, `m=47104 KiB, t=2, p=1` (above the OWASP baseline of 19 MiB, t=2, p=1), stored in the standard `$argon2id$v=19$m=...,t=...,p=...$salt$hash` format. Hashes are upgraded automatically at the next successful login when the parameters change. At most two hashes run at once, which bounds peak memory to about 92 MiB during login bursts. Passwords are 12 to 128 characters.
+
+Login is rate limited: five failures per 15 minutes per client address and per username. Unknown users cost the same CPU time as known ones, and the error message is identical.
+
+## Sessions and CSRF
+
+Session tokens are 32 random bytes; only their SHA-256 hash is stored. The cookie is `__Host-` prefixed, `HttpOnly`, `Secure`, `SameSite=Lax`. Sessions last 24 hours and are removed on logout, password reset or account disabling.
+
+Every state-changing request (including HTMX requests) must carry a CSRF token that equals the CSRF cookie, either as the `csrf_token` form field or the `X-CSRF-Token` header (set globally by HTMX from the page). Requests with `Sec-Fetch-Site: cross-site` or a foreign `Origin` are rejected even with a valid token.
+
+The Content Security Policy is `default-src 'none'; script-src 'self'; style-src 'self'; ...`. There are no inline scripts or styles, and HTMX is configured with `allowEval: false`. All template output is escaped by `html/template`.
+
+## Secrets saved in the UI
+
+SMTP passwords and webhook URLs are encrypted with AES-256-GCM using a random nonce per value, under a 32-byte master key from `EXPIRIVO_MASTER_KEY` or `EXPIRIVO_MASTER_KEY_FILE`. The key never touches the database. `serve` refuses to start without it. Saved secrets are never rendered back into forms.
+
+Note that a webhook URL is the credential for Slack and Teams, which is why it is encrypted.
+
+### Key rotation
+
+1. Generate a new key: `expirivo genkey > new.key`.
+2. Stop `serve` (or accept a short window where channels cannot be decrypted).
+3. Run:
+   ```sh
+   EXPIRIVO_MASTER_KEY_OLD=<old key> EXPIRIVO_MASTER_KEY_FILE=new.key expirivo rotate-key
+   ```
+   All values are decrypted with the old key first, so a wrong old key changes nothing.
+4. Start `serve` with `EXPIRIVO_MASTER_KEY_FILE=new.key` and destroy the old key.
+
+If the key is lost, saved channels cannot be recovered: re-enter their secrets in Settings.
+
+## SSRF
+
+Webhook channels make HTTP requests to a URL chosen by an administrator. That is a server-side request forgery surface. Mitigations:
+
+- Only administrators can create or edit channels and trigger test sends.
+- By default the HTTP client refuses to connect to loopback, private (RFC 1918 and unique-local), link-local (including cloud metadata at 169.254.169.254), multicast and unspecified addresses. The check runs on the resolved IP at connect time, so DNS rebinding and redirects cannot bypass it. At most three redirects are followed.
+- Set `EXPIRIVO_ALLOW_PRIVATE_TARGETS=true` only if you deliberately post to internal services, and then restrict egress at the network level.
+- Error messages never include the webhook URL.
+
+The TLS probe planned for M2 makes outbound connections to user-supplied hosts too. It will be admin-only and use the same address guard.
+
+SMTP targets are chosen by administrators as well. Prefer network egress rules that only allow your mail relay.
+
+## Transport
+
+When `EXPIRIVO_TLS_CERT` and `EXPIRIVO_TLS_KEY` are set, the server uses TLS 1.3 only and leaves `CurvePreferences` unset, so Go's default hybrid post-quantum key exchange (X25519MLKEM768) stays enabled. For a reverse proxy see [reverse-proxy.md](reverse-proxy.md).
+
+## Container
+
+The image is distroless, runs as UID 65532, and works with a read-only root filesystem (only `/data` is written).
