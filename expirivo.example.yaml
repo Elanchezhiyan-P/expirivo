@@ -1,15 +1,16 @@
 # Optional configuration file. Pass it with --config or EXPIRIVO_CONFIG.
 # Environment variables always win over values in this file.
-# The master key is NOT read from this file: use EXPIRIVO_MASTER_KEY or
+# Secrets are NOT read from this file: the database password belongs in
+# EXPIRIVO_DATABASE_URL, and the master key in EXPIRIVO_MASTER_KEY or
 # EXPIRIVO_MASTER_KEY_FILE.
 
-addr: ":8080"                 # EXPIRIVO_ADDR
-db_path: "expirivo.db"        # EXPIRIVO_DB
-timezone: "UTC"               # EXPIRIVO_TZ, used to decide what "today" is
+host: "127.0.0.1"             # EXPIRIVO_HOST
+port: 8080                    # EXPIRIVO_PORT
+tz: "UTC"                     # EXPIRIVO_TZ, used to decide what "today" is
 scheduler_interval: "15m"     # EXPIRIVO_SCHEDULER_INTERVAL (minimum 1m)
-log_level: "info"             # EXPIRIVO_LOG_LEVEL: debug, info, warn, error
+log_level: "info"             # EXPIRIVO_LOG_LEVEL: debug, info, warning, error
 log_format: "text"            # EXPIRIVO_LOG_FORMAT: text or json
-base_url: ""                  # EXPIRIVO_BASE_URL, used for links in alerts
+base_url: ""                  # EXPIRIVO_BASE_URL, used for links in alerts and the OIDC redirect URL
 trust_proxy: false            # EXPIRIVO_TRUST_PROXY, honour X-Forwarded-* from your proxy
 allow_private_targets: false  # EXPIRIVO_ALLOW_PRIVATE_TARGETS, see docs/security.md (SSRF)
 tls_cert: ""                  # EXPIRIVO_TLS_CERT, set with tls_key to terminate TLS 1.3 in-process

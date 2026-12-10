@@ -1,0 +1,33 @@
+{% extends "layout.html" %}
+{% block content %}
+{% import "_macros.html" as m %}
+<section class="card narrow">
+  <h1>Welcome to Expirivo</h1>
+  <p>Create the administrator account to get started. This screen is only available until the first account exists.</p>
+  <form method="post" action="/setup" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="field{% if form.errors.get('username') %} has-error{% endif %}">
+      <label for="u">Username</label>
+      <input id="u" name="username" value="{{ form.username }}" required autocomplete="username" aria-describedby="e-u">
+      <div id="e-u">{{ m.field_error(form.errors.get('username')) }}</div>
+    </div>
+    <div class="field{% if form.errors.get('email') %} has-error{% endif %}">
+      <label for="em">Email (optional)</label>
+      <input id="em" name="email" type="email" value="{{ form.email }}" autocomplete="email" aria-describedby="e-em">
+      <div id="e-em">{{ m.field_error(form.errors.get('email')) }}</div>
+    </div>
+    <div class="field{% if form.errors.get('password') %} has-error{% endif %}">
+      <label for="pw">Password</label>
+      <input id="pw" name="password" type="password" required autocomplete="new-password" aria-describedby="h-pw e-pw">
+      <p id="h-pw" class="hint">At least 12 characters.</p>
+      <div id="e-pw">{{ m.field_error(form.errors.get('password')) }}</div>
+    </div>
+    <div class="field{% if form.errors.get('confirm') %} has-error{% endif %}">
+      <label for="pc">Confirm password</label>
+      <input id="pc" name="confirm" type="password" required autocomplete="new-password" aria-describedby="e-pc">
+      <div id="e-pc">{{ m.field_error(form.errors.get('confirm')) }}</div>
+    </div>
+    <button type="submit" class="btn btn-primary">Create administrator</button>
+  </form>
+</section>
+{% endblock %}

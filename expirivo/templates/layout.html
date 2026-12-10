@@ -1,0 +1,52 @@
+{% import "_macros.html" as m %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} - Expirivo</title>
+<meta name="color-scheme" content="light dark">
+<meta name="htmx-config" content='{"allowEval":false,"includeIndicatorStyles":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"[45]..","swap":true,"error":true},{"code":"...","swap":false}]}'>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css?v={{ version }}">
+<script src="/static/theme.js?v={{ version }}"></script>
+<script src="/static/htmx.min.js?v={{ version }}" defer></script>
+<script src="/static/app.js?v={{ version }}" defer></script>
+</head>
+<body class="{% if user %}has-side{% else %}no-side{% endif %}" hx-headers='{"X-CSRF-Token":"{{ csrf }}"}'>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="shell">
+  {% if user %}
+  <aside class="side">
+    <a class="brand" href="/">{{ m.logo() }}<span>Expirivo</span></a>
+    <nav aria-label="Main" class="nav">
+      <a href="/"{% if active == "dashboard" %} aria-current="page"{% endif %}>{{ m.icon("dashboard") }}<span>Dashboard</span></a>
+      <a href="/items"{% if active == "items" %} aria-current="page"{% endif %}>{{ m.icon("items") }}<span>Items</span></a>
+      {% if user.is_admin %}<a href="/settings"{% if active == "settings" %} aria-current="page"{% endif %}>{{ m.icon("settings") }}<span>Settings</span></a>{% endif %}
+    </nav>
+    <div class="side-end">
+      <button type="button" class="side-btn" id="theme-toggle" aria-pressed="false">{{ m.icon("theme") }}<span>Dark theme</span></button>
+      <form method="post" action="/logout" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <button type="submit" class="side-btn">{{ m.icon("signout") }}<span>Sign out</span></button>
+      </form>
+      <p class="who"><span class="avatar" aria-hidden="true">{{ user.username[:1] }}</span><span><strong>{{ user.username }}</strong><br><span class="muted">{% if user.is_admin %}Administrator{% else %}User{% endif %}</span></span></p>
+    </div>
+  </aside>
+  {% endif %}
+  <div class="col">
+    {% if not user %}
+    <header class="plain-head">
+      <a class="brand" href="/">{{ m.logo() }}<span>Expirivo</span></a>
+      <button type="button" class="side-btn" id="theme-toggle" aria-pressed="false">{{ m.icon("theme") }}<span>Dark theme</span></button>
+    </header>
+    {% endif %}
+    <main id="main" tabindex="-1">
+      <div id="messages" aria-live="polite">{% if flash %}<div class="alert alert-ok" role="status"><span class="alert-icon" aria-hidden="true"></span>{{ flash }}</div>{% endif %}</div>
+      {% block content %}{% endblock %}
+    </main>
+    {% if user %}<dialog id="modal" class="modal" aria-labelledby="modal-title"><div id="modal-body"></div></dialog>{% endif %}
+    <footer class="site-footer">Expirivo {{ version }} &middot; metadata only, never secret values</footer>
+  </div>
+</div>
+</body>
+</html>

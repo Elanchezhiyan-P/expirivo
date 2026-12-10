@@ -1,0 +1,75 @@
+{% extends "layout.html" %}
+{% block content %}
+{% import "_macros.html" as m %}
+<div class="page-head"><h1>Users</h1></div>
+{{ m.settings_nav("users") }}
+{% if row_error %}<div class="alert alert-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>{{ row_error }}</div>{% endif %}
+<div class="table-wrap"><table>
+  <caption class="visually-hidden">User accounts</caption>
+  <thead><tr><th scope="col">Username</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col">State</th><th scope="col">Actions</th></tr></thead>
+  <tbody>
+  {% for u in users %}<tr>
+    <th scope="row">{{ u.username }}</th>
+    <td>{% if u.email %}{{ u.email }}{% else %}-{% endif %}</td>
+    <td>{{ u.role }}</td>
+    <td>{{ "Disabled" if u.disabled else "Active" }}</td>
+    <td>
+      <div class="actions">
+        <form method="post" action="/settings/users/{{ u.id }}/role" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <input type="hidden" name="role" value="{{ 'user' if u.role == 'admin' else 'admin' }}">
+          <button type="submit" class="btn">Make {{ "user" if u.role == "admin" else "admin" }}</button>
+        </form>
+        <form method="post" action="/settings/users/{{ u.id }}/status" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <input type="hidden" name="disabled" value="{{ '0' if u.disabled else '1' }}">
+          <button type="submit" class="btn">{{ "Enable" if u.disabled else "Disable" }}</button>
+        </form>
+      </div>
+      <form method="post" action="/settings/users/{{ u.id }}/password" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <label class="visually-hidden" for="np-{{ u.id }}">New password for {{ u.username }}</label>
+        <input id="np-{{ u.id }}" name="password" type="password" placeholder="New password" autocomplete="new-password">
+        <label class="visually-hidden" for="nc-{{ u.id }}">Confirm new password for {{ u.username }}</label>
+        <input id="nc-{{ u.id }}" name="confirm" type="password" placeholder="Confirm" autocomplete="new-password">
+        <button type="submit" class="btn">Reset password</button>
+      </form>
+    </td>
+  </tr>{% endfor %}
+  </tbody>
+</table></div>
+
+<section class="card" aria-labelledby="h-new">
+  <h2 id="h-new">Add a user</h2>
+  <form method="post" action="/settings/users" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="field{{ ' has-error' if form.errors.username }}">
+      <label for="n-u">Username</label>
+      <input id="n-u" name="username" value="{{ form.username }}" required aria-describedby="e-nu">
+      <div id="e-nu">{{ m.field_error(form.errors.username) }}</div>
+    </div>
+    <div class="field{{ ' has-error' if form.errors.email }}">
+      <label for="n-e">Email (optional)</label>
+      <input id="n-e" name="email" type="email" value="{{ form.email }}" aria-describedby="e-ne">
+      <div id="e-ne">{{ m.field_error(form.errors.email) }}</div>
+    </div>
+    <div class="field{{ ' has-error' if form.errors.role }}">
+      <label for="n-r">Role</label>
+      <select id="n-r" name="role"><option value="user">User</option><option value="admin">Administrator</option></select>
+      <div>{{ m.field_error(form.errors.role) }}</div>
+    </div>
+    <div class="field{{ ' has-error' if form.errors.password }}">
+      <label for="n-p">Password</label>
+      <input id="n-p" name="password" type="password" required autocomplete="new-password" aria-describedby="h-np e-np">
+      <p id="h-np" class="hint">At least 12 characters.</p>
+      <div id="e-np">{{ m.field_error(form.errors.password) }}</div>
+    </div>
+    <div class="field{{ ' has-error' if form.errors.confirm }}">
+      <label for="n-c">Confirm password</label>
+      <input id="n-c" name="confirm" type="password" required autocomplete="new-password" aria-describedby="e-nc">
+      <div id="e-nc">{{ m.field_error(form.errors.confirm) }}</div>
+    </div>
+    <button type="submit" class="btn btn-primary">Create user</button>
+  </form>
+</section>
+{% endblock %}

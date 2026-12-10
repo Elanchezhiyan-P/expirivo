@@ -1,0 +1,67 @@
+{% import "_macros.html" as m %}
+<form id="item-form" method="post" action="{% if form.editing %}/items/{{ form.id }}{% else %}/items{% endif %}"
+      hx-post="{% if form.editing %}/items/{{ form.id }}{% else %}/items{% endif %}" hx-target="#item-form" hx-swap="outerHTML" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  {% if form.errors %}<div class="alert alert-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>Fix the highlighted fields and try again.</div>{% endif %}
+
+  <div class="field{% if form.errors.get('name') %} has-error{% endif %}">
+    <label for="if-name">Name</label>
+    <input id="if-name" name="name" value="{{ form.name }}" required maxlength="200" autocomplete="off" autofocus
+           aria-describedby="e-name"{% if form.errors.get('name') %} aria-invalid="true"{% endif %}>
+    <div id="e-name">{{ m.field_error(form.errors.get('name')) }}</div>
+  </div>
+
+  <div class="field{% if form.errors.get('type') %} has-error{% endif %}">
+    <label for="if-type">Type</label>
+    <select id="if-type" name="type" aria-describedby="e-type">
+      {% for t in types %}<option value="{{ t }}"{% if t == form.type %} selected{% endif %}>{{ t|type_label }}</option>{% endfor %}
+    </select>
+    <div id="e-type">{{ m.field_error(form.errors.get('type')) }}</div>
+  </div>
+
+  <div class="field{% if form.errors.get('expiry_date') %} has-error{% endif %}">
+    <label for="if-expiry">Expiry date</label>
+    <input id="if-expiry" name="expiry_date" type="date" value="{{ form.expiry_date }}" required
+           aria-describedby="h-expiry e-expiry"{% if form.errors.get('expiry_date') %} aria-invalid="true"{% endif %}>
+    <p id="h-expiry" class="hint">Format YYYY-MM-DD. An item that expires today still counts as active.</p>
+    <div id="e-expiry">{{ m.field_error(form.errors.get('expiry_date')) }}</div>
+  </div>
+
+  <div class="field{% if form.errors.get('owner') %} has-error{% endif %}">
+    <label for="if-owner">Owner</label>
+    <input id="if-owner" name="owner" value="{{ form.owner }}" maxlength="100" aria-describedby="e-owner">
+    <div id="e-owner">{{ m.field_error(form.errors.get('owner')) }}</div>
+  </div>
+
+  <div class="field{% if form.errors.get('tags') %} has-error{% endif %}">
+    <label for="if-tags">Tags</label>
+    <input id="if-tags" name="tags" value="{{ form.tags }}" aria-describedby="h-tags e-tags">
+    <p id="h-tags" class="hint">Comma separated, for example: production, payments.</p>
+    <div id="e-tags">{{ m.field_error(form.errors.get('tags')) }}</div>
+  </div>
+
+  <div class="field{% if form.errors.get('renewal_link') %} has-error{% endif %}">
+    <label for="if-link">Renewal link</label>
+    <input id="if-link" name="renewal_link" type="url" value="{{ form.renewal_link }}" maxlength="500" aria-describedby="e-link">
+    <div id="e-link">{{ m.field_error(form.errors.get('renewal_link')) }}</div>
+  </div>
+
+  <div class="field{% if form.errors.get('thresholds') %} has-error{% endif %}">
+    <label for="if-thr">Alert thresholds (days before expiry)</label>
+    <input id="if-thr" name="thresholds" value="{{ form.thresholds }}" aria-describedby="h-thr e-thr" inputmode="numeric">
+    <p id="h-thr" class="hint">Leave empty to use the default thresholds.</p>
+    <div id="e-thr">{{ m.field_error(form.errors.get('thresholds')) }}</div>
+  </div>
+
+  <div class="field{% if form.errors.get('notes') %} has-error{% endif %}">
+    <label for="if-notes">Notes</label>
+    <textarea id="if-notes" name="notes" rows="4" maxlength="2000" aria-describedby="h-notes e-notes">{{ form.notes }}</textarea>
+    <p id="h-notes" class="hint">Never paste secret values here. Expirivo stores metadata only.</p>
+    <div id="e-notes">{{ m.field_error(form.errors.get('notes')) }}</div>
+  </div>
+
+  <div class="actions">
+    <button type="submit" class="btn btn-primary">{% if form.editing %}Save changes{% else %}Create item{% endif %}</button>
+    <a class="btn" href="{% if form.editing %}/items/{{ form.id }}{% else %}/items{% endif %}" data-close>Cancel</a>
+  </div>
+</form>

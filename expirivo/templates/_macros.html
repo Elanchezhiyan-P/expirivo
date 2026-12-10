@@ -1,0 +1,57 @@
+{% macro logo() -%}
+<svg class="logo" viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="8" class="logo-bg"/><circle cx="16" cy="16" r="8.5" fill="none" class="logo-ring" stroke-width="3" stroke-dasharray="40 14" stroke-linecap="round" transform="rotate(-70 16 16)"/><circle cx="16" cy="16" r="2.2" class="logo-dot"/></svg>
+{%- endmacro %}
+
+{% macro icon(name) -%}
+<svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+{%- if name == "dashboard" %}<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>
+{%- elif name == "items" %}<path d="M4 6h16M4 12h16M4 18h10"/>
+{%- elif name == "settings" %}<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>
+{%- elif name == "plus" %}<path d="M12 5v14M5 12h14"/>
+{%- elif name == "empty" %}<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/>
+{%- elif name == "search" %}<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/>
+{%- elif name == "signout" %}<path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M16 8l4 4-4 4M20 12H9"/>
+{%- elif name == "theme" %}<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>
+{%- endif %}</svg>
+{%- endmacro %}
+
+{% macro runway(v) -%}
+<svg class="runway runway-{{ v.status }}" viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label="{{ v.days_text }}, on a 90 day runway with markers at 30, 14 and 7 days"><rect class="rw-track" x="0" y="1" width="100" height="6" rx="3"/><rect class="rw-fill" x="0" y="1" width="{{ v.runway_pct }}" height="6" rx="3"/><rect class="rw-tick" x="33.1" y="0" width="0.8" height="8"/><rect class="rw-tick" x="15.1" y="0" width="0.8" height="8"/><rect class="rw-tick" x="7.4" y="0" width="0.8" height="8"/></svg>
+{%- endmacro %}
+
+{% macro status_badge(status) -%}
+<span class="badge badge-{{ status }}"><span class="badge-icon" aria-hidden="true"></span>{{ status|status_text }}</span>
+{%- endmacro %}
+
+{% macro field_error(msg) -%}
+{% if msg %}<p class="field-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>{{ msg }}</p>{% endif %}
+{%- endmacro %}
+
+{% macro item_row(v, show_tags) -%}
+<tr class="row-{{ v.status }}">
+  <th scope="row" class="cell-name">
+    <a href="/items/{{ v.item.id }}">{{ v.item.name }}</a>
+    <span class="sub">{{ v.item.type|type_label }}{% if show_tags %}{% for t in v.item.tags %} <span class="tag">{{ t }}</span>{% endfor %}{% endif %}</span>
+  </th>
+  <td data-label="Owner">{% if v.item.owner %}{{ v.item.owner }}{% else %}<span class="muted">-</span>{% endif %}</td>
+  <td data-label="Time left" class="cell-runway">
+    <span class="days-line"><strong class="num">{{ v.days_text }}</strong> <span class="muted">{{ v.item.expiry_date|fmt_date }}</span></span>
+    {{ runway(v) }}
+  </td>
+  <td data-label="Status">{{ status_badge(v.status) }}</td>
+</tr>
+{%- endmacro %}
+
+{% macro settings_nav(active) -%}
+<nav class="subnav" aria-label="Settings sections">
+  <a href="/settings"{% if active == "notifications" %} aria-current="page"{% endif %}>Notifications</a>
+  <a href="/settings/probes"{% if active == "probes" %} aria-current="page"{% endif %}>TLS probes</a>
+  <a href="/settings/domains"{% if active == "domains" %} aria-current="page"{% endif %}>Domains</a>
+  <a href="/settings/tokens"{% if active == "tokens" %} aria-current="page"{% endif %}>API tokens</a>
+  <a href="/settings/users"{% if active == "users" %} aria-current="page"{% endif %}>Users</a>
+</nav>
+{%- endmacro %}
+
+{% macro modal_link(url) -%}
+href="{{ url }}" hx-get="{{ url }}" hx-target="#modal-body" hx-swap="innerHTML"
+{%- endmacro %}

@@ -1,0 +1,155 @@
+"""Browser-level tests of the server-rendered UI."""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import pytest
+
+from expirivo import repo
+from expirivo.security import PasswordHasher
+from tests.webutil import PASSWORD, Browser
+
+ITEM = {
+    "name": "api.example.com",
+    "type": "certificate",
+    "expiry_date": "2031-01-15",
+    "owner": "platform",
+    "tags": "Prod, web",
+    "thresholds": "30, 7",
+    "renewal_link": "",
+    "notes": "",
+}
+
+
+@pytest.fixture
+def b(factory):
+    return Browser(factory)
+
+
+@pytest.fixture
+def admin(b):
+    b.setup_and_login()
+    return b
+
+
+def add_user(factory, username: str, role: str) -> None:
+    with factory() as db:
+        h = PasswordHasher(memory_kib=64, time_cost=1, parallelism=1).hash(PASSWORD)
+        repo.create_user(db, username, "", h, role)
+        db.commit()
+
+
+def test_setup_gate_and_single_admin(b):
+    r = b.get("/")
+    assert r.status_code == 303 and r.headers["location"] == "/setup"
+    assert "Create administrator" in b.get("/setup").text
+    bad = b.post("/setup", {"username": "a", "password": "short", "confirm": "x"})
+    assert bad.status_code == 422 and "at least 12" in bad.text
+    b.setup_and_login()
+    again = b.post("/setup", {"username": "evil", "password": PASSWORD, "confirm": PASSWORD})
+    assert again.status_code == 403
+
+
+def test_login_logout_and_rate_limit(b):
+    b.setup_and_login()
+    assert b.get("/").status_code == 200
+    assert b.post("/logout").status_code == 303
+    assert b.get("/").headers["location"] == "/login"
+    for _ in range(5):
+        assert b.post("/login", {"username": "admin", "password": "wrong wrong wrong"}).status_code == 401
+    r = b.post("/login", {"username": "admin", "password": PASSWORD})
+    assert r.status_code == 429 and "Retry-After" in r.headers
+
+
+def test_csrf_is_enforced(admin):
+    admin.get("/items")
+    assert admin.c.post("/items", data=ITEM).status_code == 403
+    assert admin.c.post("/items", data={**ITEM, "csrf_token": "x" * 43}).status_code == 403
+    headers = {"Sec-Fetch-Site": "cross-site"}
+    assert admin.c.post("/items", data={**ITEM, "csrf_token": admin.csrf}, headers=headers).status_code == 403
+    headers = {"Origin": "https://evil.example"}
+    assert admin.c.post("/items", data={**ITEM, "csrf_token": admin.csrf}, headers=headers).status_code == 403
+
+
+def test_item_lifecycle(admin):
+    r = admin.post("/items", ITEM)
+    assert r.status_code == 303 and r.headers["location"].startswith("/items/1")
+    detail = admin.get("/items/1")
+    assert detail.status_code == 200
+    assert "api.example.com" in detail.text and "prod" in detail.text and "30,7" in detail.text
+    assert "api.example.com" in admin.get("/items?q=EXAMPLE").text
+    assert "No items match" in admin.get("/items?q=zzz").text
+    assert admin.post("/items/1", {**ITEM, "name": "renamed.example.com"}).status_code == 303
+    assert "renamed.example.com" in admin.get("/").text
+    r = admin.post("/items/1/delete")
+    assert r.status_code == 303 and r.headers["location"].startswith("/items")
+    assert admin.get("/items/1").status_code == 404
+
+
+def test_item_validation(admin):
+    r = admin.post("/items", {**ITEM, "name": "", "expiry_date": "soon", "thresholds": "0,x"})
+    assert r.status_code == 422
+    assert "Enter a name." in r.text and "YYYY-MM-DD" in r.text and "invalid threshold" in r.text
+    assert admin.post("/items", {**ITEM, "renewal_link": "javascript:alert(1)"}).status_code == 422
+
+
+def test_htmx_returns_fragments(admin):
+    modal = admin.htmx("GET", "/items/new", csrf=False)
+    assert modal.status_code == 200 and "<html" not in modal.text and "modal-title" in modal.text
+    r = admin.htmx("POST", "/items", ITEM)
+    assert r.status_code == 204 and r.headers["HX-Redirect"].startswith("/items/1")
+    table = admin.htmx("GET", "/items", csrf=False)
+    assert "<html" not in table.text and "api.example.com" in table.text
+
+
+def test_non_admin_and_read_only_items(b, factory):
+    b.setup_and_login()
+    add_user(factory, "bob", "user")
+    bob = b.new_browser()
+    assert bob.post("/login", {"username": "bob", "password": PASSWORD}).status_code == 303
+    bob.post("/items", ITEM)
+    assert bob.post("/items/1/delete").status_code == 403
+    assert bob.get("/items/1/delete").status_code == 403
+    assert bob.get("/settings").status_code == 403
+    with factory() as db:
+        repo.create_item(db, repo.ItemData("synced", "domain", date(2031, 1, 1)), "rdap")
+        db.commit()
+    assert bob.get("/items/2/edit").status_code == 403
+    assert "read-only" in bob.get("/items/2").text
+
+
+def test_dashboard_status_and_navigation(admin, factory):
+    soon = date(2026, 6, 15) + timedelta(days=3)  # the test clock is fixed at 2026-06-15
+    admin.post("/items", {**ITEM, "name": "soon", "expiry_date": soon.isoformat()})
+    page = admin.get("/").text
+    assert "1 item tracked" in page and "Due within 7 days" in page
+    assert 'href="/settings"' in page  # admins see the settings link
+
+
+def test_headers_health_static_and_404(b):
+    r = b.get("/healthz")
+    assert r.status_code == 200 and r.json() == {"status": "ok"}
+    r = b.get("/static/app.css")
+    assert r.status_code == 200
+    b.setup_and_login()
+    r = b.get("/")
+    assert "default-src 'none'" in r.headers["content-security-policy"]
+    assert r.headers["x-frame-options"] == "DENY" and "strict-transport-security" in r.headers
+    nf = b.get("/nope")
+    assert nf.status_code == 404 and "Page not found" in nf.text
+
+
+def test_login_page_offers_sso_only_when_configured(b):
+    b.setup_and_login()
+    b.post("/logout")
+    assert "Sign in with" not in b.get("/login").text
+
+
+def test_passenger_entry_point_is_importable_and_wsgi():
+    import importlib.util
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parent.parent / "passenger_wsgi.py"
+    assert "from expirivo.wsgi import application" in src.read_text(encoding="utf-8")
+    assert importlib.util.find_spec("a2wsgi") is not None

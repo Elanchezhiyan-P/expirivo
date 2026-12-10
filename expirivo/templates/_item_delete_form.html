@@ -1,0 +1,8 @@
+<p>You are about to delete <strong>{{ item.name }}</strong> and its alert history. This cannot be undone.</p>
+<form method="post" action="/items/{{ item.id }}/delete" hx-post="/items/{{ item.id }}/delete">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <div class="actions">
+    <button type="submit" class="btn btn-danger">Yes, delete it</button>
+    <a class="btn" href="/items/{{ item.id }}" data-close>Cancel</a>
+  </div>
+</form>

@@ -1,0 +1,5 @@
+{% extends "layout.html" %}
+{% block content %}
+<h1>{{ "Edit" if form.editing else "New" }} {{ "SMTP" if form.kind == "smtp" else "webhook" }} channel</h1>
+{% include "_channel_form.html" %}
+{% endblock %}

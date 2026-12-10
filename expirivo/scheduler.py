@@ -1,0 +1,226 @@
+"""Evaluates items and sends due alerts. ``run_once`` is shared by ``serve`` and ``check``."""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from zoneinfo import ZoneInfo
+
+from sqlalchemy.orm import Session, sessionmaker
+
+from . import constants as c
+from . import notify, repo
+from .engine import Result, Status, effective_thresholds, evaluate
+from .models import Item
+from .secretbox import Box
+from .sources import Source
+
+log = logging.getLogger("expirivo.scheduler")
+
+SETTING_DEFAULT_THRESHOLDS = "default_thresholds"
+
+
+@dataclass
+class Summary:
+    items: int = 0
+    expired: int = 0
+    due7: int = 0
+    sent: int = 0
+    failed: int = 0
+    channels: int = 0
+    source_errors: int = 0
+
+    @property
+    def exit_code(self) -> int:
+        """0 nothing needs attention, 1 an item is expired or due within 7 days, 2 an operational problem."""
+        if self.failed or self.source_errors:
+            return 2
+        if self.expired or self.due7:
+            return 1
+        return 0
+
+
+def default_thresholds(db: Session) -> list[int]:
+    try:
+        parsed = c.parse_thresholds(repo.get_setting(db, SETTING_DEFAULT_THRESHOLDS))
+    except c.ThresholdError:
+        return list(c.DEFAULT_THRESHOLDS)
+    return parsed or list(c.DEFAULT_THRESHOLDS)
+
+
+def build_message(item: Item, res: Result, base_url: str) -> notify.Message:
+    days = res.days
+    if days < 0:
+        subject = f"[Expirivo] {item.name} expired {-days} day(s) ago"
+        when = f"EXPIRED {-days} day(s) ago"
+    elif days == 0:
+        subject, when = f"[Expirivo] {item.name} expires today", "expires today"
+    else:
+        subject, when = f"[Expirivo] {item.name} expires in {days} day(s)", f"expires in {days} day(s)"
+    link = f"{base_url}/items/{item.id}" if base_url else ""
+    body = (
+        f"{item.name} ({c.type_label(item.type)}) {when} on {item.expiry_date.isoformat()}.\n"
+        f"Owner: {item.owner or '-'}\n"
+    )
+    if item.renewal_link:
+        body += f"Renewal: {item.renewal_link}\n"
+    if link:
+        body += f"Details: {link}\n"
+    return notify.Message(
+        subject=subject,
+        body=body,
+        item_id=item.id,
+        item_name=item.name,
+        item_type=item.type,
+        owner=item.owner,
+        expiry_date=item.expiry_date.isoformat(),
+        days_left=days,
+        threshold=res.threshold or 0,
+        expired=days < 0,
+        link=link,
+    )
+
+
+class Scheduler:
+    def __init__(
+        self,
+        factory: sessionmaker[Session],
+        box: Box,
+        *,
+        zone: ZoneInfo | None = None,
+        clock: Callable[[], datetime] | None = None,
+        allow_private: bool = False,
+        base_url: str = "",
+        sources: list[Source] | None = None,
+        interval: float = 900.0,
+        force_sources: bool = False,
+    ) -> None:
+        self.factory, self.box = factory, box
+        self.zone = zone or ZoneInfo("UTC")
+        self.clock = clock or (lambda: datetime.now(UTC))
+        self.allow_private, self.base_url = allow_private, base_url
+        self.sources = sources or []
+        self.interval, self.force_sources = interval, force_sources
+        self._last_run: dict[str, float] = {}
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._source_lock = threading.Lock()
+
+    # -- sources ----------------------------------------------------------
+
+    def _due(self, src: Source) -> bool:
+        if src.min_interval is None:
+            return True
+        last = self._last_run.get(src.name)
+        return last is None or self.clock().timestamp() - last >= src.min_interval
+
+    def refresh_one(self, src: Source) -> None:
+        result = src.discover()
+        with self.factory() as db:
+            sr = repo.sync_source(db, src.name, result.items, result.keep)
+            db.commit()
+        self._last_run[src.name] = self.clock().timestamp()
+        log.info("source synced source=%s added=%d updated=%d removed=%d", src.name, sr.added, sr.updated, sr.removed)
+
+    def refresh(self, force: bool = False) -> int:
+        """Run every source that is due; return how many failed. A failed source keeps its old items."""
+        errors = 0
+        with self._source_lock:
+            for src in self.sources:
+                if not force and not self._due(src):
+                    continue
+                try:
+                    self.refresh_one(src)
+                except Exception as e:  # noqa: BLE001 - one source must not stop the others
+                    errors += 1
+                    log.error("source failed source=%s err=%s", src.name, e)
+        return errors
+
+    def refresh_by_name(self, name: str) -> None:
+        for src in self.sources:
+            if src.name == name:
+                with self._source_lock:
+                    self.refresh_one(src)
+                return
+        raise LookupError(f"source {name!r} is not configured")
+
+    # -- evaluation -------------------------------------------------------
+
+    def run_once(self) -> Summary:
+        s = Summary(source_errors=self.refresh(self.force_sources))
+        with self.factory() as db:
+            items = repo.all_items(db)
+            channels = repo.list_channels(db, enabled_only=True)
+            defaults = default_thresholds(db)
+            targets: list[tuple[int, str, notify.Notifier]] = []
+            for ch in channels:
+                try:
+                    targets.append((ch.id, ch.name, notify.build(ch, self.box, allow_private=self.allow_private)))
+                except Exception as e:  # noqa: BLE001
+                    log.error("channel unusable channel=%s err=%s", ch.name, e)
+                    s.failed += 1
+            s.channels = len(targets)
+            s.items = len(items)
+            today: date = self.clock().astimezone(self.zone).date()
+            for item in items:
+                res = evaluate(item.expiry_date, today, effective_thresholds(item.threshold_list, defaults))
+                if res.status == Status.EXPIRED:
+                    s.expired += 1
+                elif res.status == Status.DUE7:
+                    s.due7 += 1
+                if not res.has_due:
+                    continue
+                for ch_id, ch_name, notifier in targets:
+                    if repo.alert_state(db, item.id, res.threshold, item.expiry_date, ch_id) == c.ALERT_SENT:
+                        continue
+                    try:
+                        notifier.send(build_message(item, res, self.base_url))
+                        repo.record_alert(db, item.id, res.threshold, item.expiry_date, ch_id, c.ALERT_SENT)
+                        s.sent += 1
+                    except Exception as e:  # noqa: BLE001 - record and retry on the next evaluation
+                        repo.record_alert(db, item.id, res.threshold, item.expiry_date, ch_id, c.ALERT_FAILED, str(e))
+                        s.failed += 1
+                        log.warning("alert delivery failed item=%d channel=%s err=%s", item.id, ch_name, e)
+                db.commit()  # persist after each item so a crash never loses delivery records
+            db.commit()
+        return s
+
+    # -- background loop --------------------------------------------------
+
+    def _tick(self) -> None:
+        try:
+            s = self.run_once()
+            log.info(
+                "evaluation complete items=%d expired=%d due7=%d sent=%d failed=%d",
+                s.items,
+                s.expired,
+                s.due7,
+                s.sent,
+                s.failed,
+            )
+            with self.factory() as db:
+                repo.purge_expired_sessions(db)
+                db.commit()
+        except Exception:
+            log.exception("evaluation failed")
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            self._tick()
+            self._stop.wait(self.interval)
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._loop, name="expirivo-scheduler", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread:
+            self._thread.join(timeout=10)
+
+
+__all__ = ["Scheduler", "Summary", "build_message", "default_thresholds", "time"]

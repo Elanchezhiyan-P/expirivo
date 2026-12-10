@@ -1,0 +1,33 @@
+{% import "_macros.html" as m %}
+<div id="items-table" aria-live="polite">
+{% if not items %}
+  <div class="empty">
+    <span class="empty-icon">{{ m.icon("empty") }}</span>
+    {% if filtered %}
+      <h2>No items match these filters</h2>
+      <p>Remove a filter or <a href="/items">clear them all</a> to see everything.</p>
+    {% else %}
+      <h2>Nothing is being tracked yet</h2>
+      <p>Add the first certificate, domain, key or licence you want to hear about before it expires.</p>
+      <p><a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add an item</a></p>
+    {% endif %}
+  </div>
+{% else %}
+  <p class="result-count" role="status">{{ total }} item{% if total != 1 %}s{% endif %} <span class="muted">&middot; page {{ page }} of {{ pages }}</span></p>
+  <div class="table-wrap">
+  <table class="stack">
+    <caption class="visually-hidden">Tracked items, in the chosen order</caption>
+    <thead><tr>
+      <th scope="col">Item</th><th scope="col">Owner</th><th scope="col">Time left</th><th scope="col">Status</th>
+    </tr></thead>
+    <tbody>
+    {% for v in items %}{{ m.item_row(v, true) }}{% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <nav class="pager" aria-label="Pagination">
+    {% if prev_url %}<a class="btn" href="{{ prev_url }}" hx-get="{{ prev_url }}" hx-target="#items-table" hx-swap="outerHTML" hx-push-url="true">Previous</a>{% else %}<span class="btn btn-disabled" aria-disabled="true">Previous</span>{% endif %}
+    {% if next_url %}<a class="btn" href="{{ next_url }}" hx-get="{{ next_url }}" hx-target="#items-table" hx-swap="outerHTML" hx-push-url="true">Next</a>{% else %}<span class="btn btn-disabled" aria-disabled="true">Next</span>{% endif %}
+  </nav>
+{% endif %}
+</div>

@@ -1,0 +1,63 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "expirivo"
+version = "0.5.0"
+description = "Self-hosted expiry tracker for DevOps teams: certificates, domains, API keys, licences."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "fastapi>=0.166",            # web framework, routing, dependency injection
+    "uvicorn>=0.56",             # ASGI server
+    "jinja2>=3.1.6",             # server-rendered HTML templates
+    "python-multipart>=0.0.34",  # form parsing for FastAPI
+    "sqlalchemy>=2.1",           # database access (PostgreSQL in production)
+    "alembic>=1.20",             # schema migrations, applied at startup
+    "psycopg[binary]>=3.3",      # PostgreSQL driver
+    "argon2-cffi>=25.1",         # Argon2id password hashing
+    "cryptography>=51",          # AES-256-GCM for saved secrets
+    "joserfc>=1.8",              # JWT/JWK verification of OpenID Connect ID tokens
+    "httpx>=0.29",               # outbound HTTP (webhooks, RDAP, Entra, OIDC)
+    "pyyaml>=6.0.2",             # config file and inventory
+    "a2wsgi>=1.10",              # ASGI to WSGI bridge for cPanel / Passenger hosting
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=9", "ruff>=0.17"]
+
+[project.scripts]
+expirivo = "expirivo.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["expirivo*"]
+
+[tool.setuptools.package-data]
+expirivo = ["templates/*.html", "static/*", "migrations/*.ini", "migrations/*.py", "migrations/versions/*.py"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["error::DeprecationWarning:expirivo"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "RET", "PL"]
+ignore = [
+    "S101",    # assert is fine in tests
+    "PLR0913", # many parameters are normal for form handlers
+    "PLR2004", # magic values in validation limits
+    "PLR0911", "PLR0912", "PLR0915", "PLR0917",
+    "PLC0415", # a few imports are deliberately local to avoid import cycles
+    "PLW2901",
+    "S105", "S106", # false positives on names such as TOKEN_PREFIX and "password" form keys
+    "B008",    # FastAPI uses Depends() in defaults by design
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E501", "S105", "S106", "S108", "S311", "PLR2004", "S608", "S310", "S104", "S113", "ANN", "PLC0415", "SIM117"]

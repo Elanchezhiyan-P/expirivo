@@ -1,0 +1,53 @@
+{% extends "layout.html" %}
+{% block content %}
+{% import "_macros.html" as m %}
+{% set it = v.item %}
+<p class="crumb"><a href="/items">Items</a> <span aria-hidden="true">/</span> <span class="muted">{{ it.type|type_label }}</span></p>
+<div class="page-head">
+  <h1>{{ it.name }}</h1>
+  <div class="actions">
+    {% if not read_only %}<a class="btn" href="/items/{{ it.id }}/edit" hx-get="/items/{{ it.id }}/edit" hx-target="#modal-body" hx-swap="innerHTML">Edit</a>{% endif %}
+    {% if user.is_admin and not read_only %}<a class="btn btn-danger" href="/items/{{ it.id }}/delete" hx-get="/items/{{ it.id }}/delete" hx-target="#modal-body" hx-swap="innerHTML">Delete</a>{% endif %}
+  </div>
+</div>
+<section class="countdown countdown-{{ v.status }}" aria-label="Time left">
+  <div class="cd-main">
+    <span class="cd-num num">{% if v.days < 0 %}{{ v.days_abs }}{% else %}{{ v.days }}{% endif %}</span>
+    <span class="cd-unit">{% if v.days < 0 %}day{% if v.days_abs != 1 %}s{% endif %} overdue{% elif v.days == 0 %}days left: expires today{% else %}day{% if v.days != 1 %}s{% endif %} left{% endif %}</span>
+  </div>
+  <div class="cd-side">
+    <p class="cd-date">{{ m.status_badge(v.status) }} <span>Expires <strong>{{ it.expiry_date|fmt_date }}</strong></span></p>
+    {{ m.runway(v) }}
+    <p class="legend muted">Marks show the alert points. This item alerts at {{ thresholds|thr }} days, then once more after it expires.</p>
+  </div>
+</section>
+{% if read_only %}<div class="alert alert-info" role="note"><span class="alert-icon" aria-hidden="true"></span>This item is managed by {{ it.source }} and is read-only here.</div>{% endif %}
+<dl class="meta">
+  <dt>Type</dt><dd>{{ it.type|type_label }}</dd>
+  <dt>Owner</dt><dd>{% if it.owner %}{{ it.owner }}{% else %}-{% endif %}</dd>
+  <dt>Tags</dt><dd>{% for t in it.tags %}<span class="tag">{{ t }}</span> {% else %}-{% endfor %}</dd>
+  <dt>Expiry date</dt><dd>{{ it.expiry_date|iso_date }}</dd>
+  <dt>Source</dt><dd>{{ it.source }}</dd>
+  <dt>Alert thresholds</dt><dd>{{ thresholds|thr }} days before expiry {% if custom %}(custom for this item){% else %}(defaults){% endif %}</dd>
+  <dt>Renewal link</dt><dd>{% if it.renewal_link %}<a href="{{ it.renewal_link }}" rel="noopener noreferrer">{{ it.renewal_link }}</a>{% else %}-{% endif %}</dd>
+  <dt>Notes</dt><dd class="pre">{% if it.notes %}{{ it.notes }}{% else %}-{% endif %}</dd>
+  <dt>Created</dt><dd>{{ it.created_at|fmt_time }}</dd>
+  <dt>Updated</dt><dd>{{ it.updated_at|fmt_time }}</dd>
+</dl>
+<h2>Alert history</h2>
+{% if alerts %}
+<div class="table-wrap"><table>
+  <caption class="visually-hidden">Alerts sent for this item</caption>
+  <thead><tr><th scope="col">When</th><th scope="col">Threshold</th><th scope="col">For expiry date</th><th scope="col">Channel</th><th scope="col">Result</th></tr></thead>
+  <tbody>
+  {% for a in alerts %}<tr>
+    <td>{{ a.sent_at|fmt_time }}</td><td>{{ a.threshold|thr_label }}</td><td>{{ a.expiry_date|iso_date }}</td><td>{{ a.channel.name }}</td>
+    <td>{% if a.status == "sent" %}Sent{% else %}Failed (attempt {{ a.attempts }}){% if a.error %}: {{ a.error }}{% endif %}{% endif %}</td>
+  </tr>{% endfor %}
+  </tbody>
+</table></div>
+{% else %}
+<div class="empty"><p>No alerts have been sent for this item yet.</p></div>
+{% endif %}
+<p><a href="/items">Back to items</a></p>
+{% endblock %}

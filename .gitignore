@@ -8,3 +8,11 @@ master.key
 .env
 .claude/
 coverage.out
+
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/

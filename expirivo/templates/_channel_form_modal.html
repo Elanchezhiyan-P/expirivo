@@ -1,0 +1,5 @@
+<div class="modal-head">
+  <h2 id="modal-title">{{ "Edit" if form.editing else "New" }} {{ "SMTP" if form.kind == "smtp" else "webhook" }} channel</h2>
+  <button type="button" class="modal-x" data-close aria-label="Close">&times;</button>
+</div>
+{% include "_channel_form.html" %}

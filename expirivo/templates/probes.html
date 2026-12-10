@@ -1,0 +1,57 @@
+{% extends "layout.html" %}
+{% block content %}
+{% import "_macros.html" as m %}
+<div class="page-head"><h1>Settings</h1></div>
+{{ m.settings_nav(k.nav) }}
+<p>{{ k.blurb }}</p>
+<div class="alert alert-info" role="note"><span class="alert-icon" aria-hidden="true"></span>{{ k.notice }}</div>
+
+<section aria-labelledby="h-list">
+  <div class="page-head">
+    <h2 id="h-list">{{ k.title }}</h2>
+    {% if targets %}<form method="post" action="{{ k.path }}/refresh" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="btn">Check all now</button></form>{% endif %}
+
+  </div>
+  {% if not targets %}
+  <div class="empty"><h3>Nothing here yet</h3><p>{{ k.empty }}</p></div>
+  {% else %}
+  <div class="table-wrap"><table>
+    <caption class="visually-hidden">{{ k.title }}</caption>
+    <thead><tr><th scope="col">Target</th><th scope="col">Owner</th><th scope="col">Last check</th><th scope="col">Result</th><th scope="col">Actions</th></tr></thead>
+    <tbody>
+    {% for t in targets %}<tr>
+      <th scope="row">{{ t.value }}</th>
+      <td>{% if t.owner %}{{ t.owner }}{% else %}<span class="muted">-</span>{% endif %}</td>
+      <td>{% if not t.last_checked %}<span class="muted">not yet</span>{% else %}{{ t.last_checked|fmt_time }}{% endif %}</td>
+      <td>{% if not t.last_checked %}-{% elif t.last_error %}<span class="result-fail">Failed: {{ t.last_error }}</span>{% else %}<span class="result-ok">OK</span>{% endif %}</td>
+      <td><form method="post" action="{{ k.path }}/{{ t.id }}/delete" class="inline" data-confirm="Remove this target?">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="btn btn-danger">Remove</button></form></td>
+    </tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</section>
+
+<section class="card" aria-labelledby="h-add">
+  <h2 id="h-add">Add a target</h2>
+  <form method="post" action="{{ k.path }}" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="field{{ ' has-error' if form.errors.value }}">
+      <label for="p-v">{{ k.label }}</label>
+      <input id="p-v" name="value" value="{{ form.value }}" required placeholder="{{ k.placeholder }}" aria-describedby="e-pv">
+      <div id="e-pv">{{ m.field_error(form.errors.value) }}</div>
+    </div>
+    <div class="field{{ ' has-error' if form.errors.owner }}">
+      <label for="p-o">Owner</label>
+      <input id="p-o" name="owner" value="{{ form.owner }}" maxlength="100" aria-describedby="e-po">
+      <div id="e-po">{{ m.field_error(form.errors.owner) }}</div>
+    </div>
+    <div class="field">
+      <label for="p-t">Tags</label>
+      <input id="p-t" name="tags" value="{{ form.tags }}" aria-describedby="h-pt">
+      <p id="h-pt" class="hint">Comma separated.</p>
+    </div>
+    <button type="submit" class="btn btn-primary">Add target</button>
+  </form>
+</section>
+{% endblock %}

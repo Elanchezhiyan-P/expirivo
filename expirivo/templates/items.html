@@ -1,0 +1,36 @@
+{% extends "layout.html" %}
+{% block content %}
+{% import "_macros.html" as m %}
+<div class="page-head">
+  <h1>Items</h1>
+  <a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add item</a>
+</div>
+<form id="filters" class="filters" method="get" action="/items" role="search" aria-label="Filter items"
+      hx-get="/items" hx-target="#items-table" hx-swap="outerHTML" hx-push-url="true"
+      hx-trigger="change, submit">
+  <div class="field"><label for="f-q">Search</label>
+    <input id="f-q" name="q" type="search" value="{{ q }}" placeholder="Name, owner or notes"
+           hx-get="/items" hx-include="#filters" hx-trigger="input changed delay:300ms, search"></div>
+  <div class="field"><label for="f-type">Type</label>
+    <select id="f-type" name="type"><option value="">All types</option>
+    {% for t in types %}<option value="{{ t }}"{% if t == type_ %} selected{% endif %}>{{ t|type_label }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="f-status">Status</label>
+    <select id="f-status" name="status"><option value="">Any status</option>
+    {% for s in statuses %}<option value="{{ s }}"{% if s == status_filter %} selected{% endif %}>{{ s|status_text }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="f-owner">Owner</label>
+    <select id="f-owner" name="owner"><option value="">Any owner</option>
+    {% for o in owners %}<option value="{{ o }}"{% if o == owner %} selected{% endif %}>{{ o }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="f-tag">Tag</label>
+    <select id="f-tag" name="tag"><option value="">Any tag</option>
+    {% for g in tag_list %}<option value="{{ g }}"{% if g == tag %} selected{% endif %}>{{ g }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="f-sort">Sort by</label>
+    <select id="f-sort" name="sort">
+      <option value="expiry"{% if sort == "expiry" %} selected{% endif %}>Expiry, soonest first</option>
+      <option value="-expiry"{% if sort == "-expiry" %} selected{% endif %}>Expiry, latest first</option>
+      <option value="name"{% if sort == "name" %} selected{% endif %}>Name, A to Z</option>
+      <option value="-name"{% if sort == "-name" %} selected{% endif %}>Name, Z to A</option>
+    </select></div>
+  <noscript><button type="submit" class="btn">Apply filters</button></noscript>
+</form>
+{% include "_items_table.html" %}
+{% endblock %}

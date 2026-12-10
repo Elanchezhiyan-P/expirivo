@@ -1,0 +1,47 @@
+{% extends "layout.html" %}
+{% block content %}
+{% import "_macros.html" as m %}
+<div class="page-head">
+  <div>
+    <h1>Dashboard</h1>
+    <p class="lede">{% if total == 0 %}Nothing is being tracked yet.{% else %}{{ total }} item{% if total != 1 %}s{% endif %} tracked. The ones closest to expiry are listed first.{% endif %}</p>
+  </div>
+  <a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add item</a>
+</div>
+{% if total == 0 %}
+<div class="empty">
+  <span class="empty-icon">{{ m.icon("empty") }}</span>
+  <h2>Nothing is being tracked yet</h2>
+  <p>Add a TLS certificate, domain, API key or licence and Expirivo will alert you before it expires.</p>
+  <p><a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add your first item</a></p>
+</div>
+{% else %}
+<ul class="tiles" aria-label="Items by status">
+  {% for t in tiles %}
+  <li><a class="tile tile-{{ t.status }}" href="/items?status={{ t.status }}">
+    <span class="tile-count num">{{ t.count }}</span>
+    <span class="tile-label">{{ m.status_badge(t.status) }}</span>
+  </a></li>
+  {% endfor %}
+</ul>
+
+<figure class="distribution">
+  <figcaption class="eyebrow">How your items are spread</figcaption>
+  <svg class="dist-bar" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="{% for t in tiles %}{{ t.count }} {{ t.status|status_text }}. {% endfor %}">
+    {% for s in bar %}<rect class="seg seg-{{ s.status }}" x="{{ s.x }}" y="0" width="{{ s.w }}" height="10"/>{% endfor %}
+  </svg>
+</figure>
+
+<h2>Next to expire</h2>
+<div class="table-wrap">
+<table class="stack">
+  <caption class="visually-hidden">The ten items expiring soonest</caption>
+  <thead><tr><th scope="col">Item</th><th scope="col">Owner</th><th scope="col">Time left</th><th scope="col">Status</th></tr></thead>
+  <tbody>
+  {% for v in next_items %}{{ m.item_row(v, false) }}{% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="legend muted">The bar under each date shows the time left over a 90 day runway. The three marks are the 30, 14 and 7 day alert points.</p>
+{% endif %}
+{% endblock %}

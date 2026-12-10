@@ -1,0 +1,976 @@
+"""Browser UI routes (cookies, CSRF). The JSON API lives in api.py."""
+
+from __future__ import annotations
+
+import logging
+import threading
+from dataclasses import dataclass, field
+from datetime import date
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, Depends, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from sqlalchemy.orm import Session
+
+from .. import constants as c
+from .. import notify, repo
+from ..engine import STATUSES, Status, effective_thresholds
+from ..models import User
+from ..repo import ConflictError, ListFilter
+from ..scheduler import SETTING_DEFAULT_THRESHOLDS, default_thresholds
+from ..security import hash_token, new_token
+from ..sources.rdap import validate_domain
+from ..sources.tlsprobe import validate_target
+from .core import (
+    SESSION_COOKIE,
+    AppError,
+    clear_cookie,
+    client_ip,
+    csrf_protect,
+    fragment,
+    get_db,
+    is_htmx,
+    optional_user,
+    redirect,
+    render,
+    require_admin,
+    require_user,
+    set_session_cookie,
+)
+from .views import (
+    PAGE_SIZE,
+    AccountForm,
+    ChannelForm,
+    ItemForm,
+    segments,
+    validate_account,
+    view_item,
+    view_items,
+)
+
+log = logging.getLogger("expirivo.web")
+router = APIRouter()
+protected = [Depends(csrf_protect)]
+
+
+def today(request: Request) -> date:
+    s = request.app.state
+    return s.clock().astimezone(s.cfg.zone).date()
+
+
+# ------------------------------------------------------------------- auth
+
+
+def _setup_done(request: Request, db: Session) -> bool:
+    state = request.app.state
+    if state.gate.done:
+        return True
+    if repo.count_users(db) > 0:
+        state.gate.done = True
+    return state.gate.done
+
+
+@router.get("/healthz")
+def healthz(request: Request, db: Session = Depends(get_db)) -> Response:
+    try:
+        db.execute(__import__("sqlalchemy").text("SELECT 1"))
+    except Exception:  # noqa: BLE001
+        return Response(
+            '{"status":"unavailable"}',
+            status_code=503,
+            media_type="application/json",
+            headers={"Cache-Control": "no-store"},
+        )
+    return Response('{"status":"ok"}', media_type="application/json", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/setup")
+def setup_form(request: Request, db: Session = Depends(get_db), _u: User | None = Depends(optional_user)):
+    if _setup_done(request, db):
+        return redirect(request, "/login")
+    return render(request, "setup.html", "Set up Expirivo", form=AccountForm())
+
+
+@router.post("/setup", dependencies=protected)
+def setup_submit(
+    request: Request,
+    username: str = Form(""),
+    email: str = Form(""),
+    password: str = Form(""),
+    confirm: str = Form(""),
+    db: Session = Depends(get_db),
+    _u: User | None = Depends(optional_user),
+):
+    if _setup_done(request, db):
+        raise AppError(403, "Setup already completed", "An administrator account already exists.")
+    form = AccountForm(username=username.strip(), email=email.strip())
+    form.errors = validate_account(form.username, form.email, password, confirm, True)
+    if form.errors:
+        return render(request, "setup.html", "Set up Expirivo", status=422, form=form)
+    try:
+        repo.create_first_admin(db, form.username, form.email, request.app.state.hasher.hash(password))
+        db.commit()
+    except ConflictError as e:
+        db.rollback()
+        raise AppError(403, "Setup already completed", "An administrator account already exists.") from e
+    request.app.state.gate.done = True
+    return redirect(request, "/login")
+
+
+def _login_page(request: Request, status: int = 200, username: str = "", error: str = "") -> HTMLResponse:
+    prov = request.app.state.oidc
+    return render(
+        request,
+        "login.html",
+        "Sign in",
+        status=status,
+        username=username,
+        error=error,
+        oidc_name=prov.name if prov else "",
+    )
+
+
+@router.get("/login")
+def login_form(request: Request, user: User | None = Depends(optional_user)):
+    if user:
+        return redirect(request, "/")
+    return _login_page(request)
+
+
+def start_session(request: Request, db: Session, user: User, response: Response) -> None:
+    token, hashed = new_token()
+    repo.create_session(db, hashed, user.id, request.app.state.cfg.session_ttl)
+    db.commit()
+    set_session_cookie(response, token, request.app.state.cfg.session_ttl)
+
+
+@router.post("/login", dependencies=protected)
+def login_submit(
+    request: Request,
+    username: str = Form(""),
+    password: str = Form(""),
+    db: Session = Depends(get_db),
+    _u: User | None = Depends(optional_user),
+):
+    st = request.app.state
+    username = username.strip()
+    keys = [f"ip:{client_ip(request)}", f"user:{username.lower()}"]
+    for k in keys:
+        blocked, wait = st.limiter.blocked(k)
+        if blocked:
+            resp = _login_page(request, 429, username, "Too many failed attempts. Try again in a few minutes.")
+            resp.headers["Retry-After"] = str(int(wait) + 1)
+            return resp
+
+    def fail() -> HTMLResponse:
+        for k in keys:
+            st.limiter.fail(k)
+        return _login_page(request, 401, username, "Invalid username or password.")
+
+    user = repo.get_user_by_username(db, username)
+    if user is None or user.disabled:
+        st.hasher.dummy_verify(password)
+        return fail()
+    ok, rehash = st.hasher.verify(password, user.password_hash)
+    if not ok:
+        return fail()
+    if rehash:
+        user.password_hash = st.hasher.hash(password)
+        db.commit()
+    for k in keys:
+        st.limiter.reset(k)
+    resp = redirect(request, "/")
+    start_session(request, db, user, resp)
+    return resp
+
+
+@router.post("/logout", dependencies=protected)
+def logout(request: Request, db: Session = Depends(get_db), _u: User | None = Depends(optional_user)):
+    token = request.cookies.get(SESSION_COOKIE, "")
+    if token:
+        repo.delete_session(db, hash_token(token))
+        db.commit()
+    resp = redirect(request, "/login")
+    clear_cookie(resp, SESSION_COOKIE)
+    return resp
+
+
+# -------------------------------------------------------------- dashboard
+
+
+@router.get("/")
+def dashboard(request: Request, db: Session = Depends(get_db), user: User = Depends(require_user)):
+    t = today(request)
+    counts = repo.status_counts(db, t)
+    total = sum(counts.values())
+    nxt, _ = repo.list_items(db, ListFilter(sort="expiry", page=1, page_size=10, today=t))
+    tiles = [{"status": s, "count": counts[s]} for s in STATUSES]
+    return render(
+        request,
+        "dashboard.html",
+        "Dashboard",
+        "dashboard",
+        tiles=tiles,
+        total=total,
+        next_items=view_items(nxt, t),
+        bar=segments(counts, total),
+    )
+
+
+# ------------------------------------------------------------------ items
+
+
+def _item_form_fields(
+    name: str = Form(""),
+    type: str = Form("certificate"),
+    owner: str = Form(""),  # noqa: A002
+    tags: str = Form(""),
+    expiry_date: str = Form(""),
+    notes: str = Form(""),
+    renewal_link: str = Form(""),
+    thresholds: str = Form(""),
+) -> ItemForm:
+    return ItemForm(
+        name=name,
+        type=type,
+        owner=owner,
+        tags=tags,
+        expiry_date=expiry_date,
+        notes=notes,
+        renewal_link=renewal_link,
+        thresholds=thresholds,
+    )
+
+
+@router.get("/items")
+def item_list(request: Request, db: Session = Depends(get_db), user: User = Depends(require_user)):
+    q = request.query_params
+    t = today(request)
+    f = ListFilter(
+        q=q.get("q", "").strip(),
+        type=q.get("type", ""),
+        tag=q.get("tag", ""),
+        owner=q.get("owner", ""),
+        sort=q.get("sort", "expiry"),
+        page_size=PAGE_SIZE,
+        today=t,
+    )
+    if not c.valid_type(f.type):
+        f.type = ""
+    f.status = next((s for s in STATUSES if s.value == q.get("status")), None)
+    if f.sort not in ("expiry", "-expiry", "name", "-name"):
+        f.sort = "expiry"
+    try:
+        f.page = max(int(q.get("page", "1")), 1)
+    except ValueError:
+        f.page = 1
+    items, total = repo.list_items(db, f)
+    pages = max((total + PAGE_SIZE - 1) // PAGE_SIZE, 1)
+    if f.page > pages:  # out of range: show the last page
+        f.page = pages
+        items, total = repo.list_items(db, f)
+    owners, tag_list = repo.facets(db)
+    base = {k: q[k] for k in ("q", "type", "tag", "owner", "status") if q.get(k)}
+    base["sort"] = f.sort
+
+    def url(page: int) -> str:
+        return "/items?" + urlencode({**base, "page": page})
+
+    ctx = {
+        "items": view_items(items, t),
+        "total": total,
+        "q": f.q,
+        "type_": f.type,
+        "tag": f.tag,
+        "owner": f.owner,
+        "status_filter": f.status.value if f.status else "",
+        "sort": f.sort,
+        "owners": owners,
+        "tag_list": tag_list,
+        "page": f.page,
+        "pages": pages,
+        "prev_url": url(f.page - 1) if f.page > 1 else "",
+        "next_url": url(f.page + 1) if f.page < pages else "",
+        "statuses": STATUSES,
+        "filtered": bool(f.q or f.type or f.tag or f.owner or f.status),
+    }
+    if is_htmx(request):
+        return fragment(request, "_items_table.html", **ctx)
+    return render(request, "items.html", "Items", "items", **ctx)
+
+
+def _form_response(request: Request, form: ItemForm, title: str, status: int = 200) -> HTMLResponse:
+    if is_htmx(request):
+        return fragment(request, "_item_form.html", status=status, form=form)
+    return render(request, "item_form.html", title, "items", status=status, form=form)
+
+
+@router.get("/items/new")
+def item_new(request: Request, user: User = Depends(require_user)):
+    form = ItemForm()
+    if is_htmx(request):
+        return fragment(request, "_item_form_modal.html", form=form)
+    return render(request, "item_form.html", "New item", "items", form=form)
+
+
+@router.post("/items", dependencies=protected)
+def item_create(
+    request: Request,
+    form: ItemForm = Depends(_item_form_fields),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+):
+    data = form.validate()
+    if data is None:
+        return _form_response(request, form, "New item", 422)
+    item = repo.create_item(db, data, c.SOURCE_UI)
+    db.commit()
+    return redirect(request, f"/items/{item.id}?ok=created")
+
+
+def _load_item(db: Session, item_id: int):  # noqa: ANN202
+    item = repo.get_item(db, item_id)
+    if item is None:
+        raise AppError(404, "Item not found", "That item does not exist.")
+    return item
+
+
+def _require_ui_item(item, verb: str) -> None:  # noqa: ANN001
+    if item.source != c.SOURCE_UI:
+        raise AppError(403, "Read-only item", f"This item is managed by {item.source} and cannot be {verb} here.")
+
+
+@router.get("/items/{item_id}")
+def item_detail(item_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_user)):
+    item = _load_item(db, item_id)
+    v = view_item(item, today(request))
+    thresholds = effective_thresholds(item.threshold_list, default_thresholds(db))
+    return render(
+        request,
+        "item_detail.html",
+        item.name,
+        "items",
+        v=v,
+        thresholds=thresholds,
+        custom=bool(item.threshold_list),
+        alerts=repo.list_alerts(db, item.id),
+        read_only=item.source != c.SOURCE_UI,
+    )
+
+
+@router.get("/items/{item_id}/edit")
+def item_edit(item_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_user)):
+    item = _load_item(db, item_id)
+    _require_ui_item(item, "edited")
+    form = ItemForm.from_item(item)
+    if is_htmx(request):
+        return fragment(request, "_item_form_modal.html", form=form)
+    return render(request, "item_form.html", f"Edit {item.name}", "items", form=form)
+
+
+@router.post("/items/{item_id}", dependencies=protected)
+def item_update(
+    item_id: int,
+    request: Request,
+    form: ItemForm = Depends(_item_form_fields),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+):
+    item = _load_item(db, item_id)
+    _require_ui_item(item, "edited")
+    form.id, form.editing = item.id, True
+    data = form.validate()
+    if data is None:
+        return _form_response(request, form, f"Edit {item.name}", 422)
+    repo.update_item(db, item, data)
+    db.commit()
+    return redirect(request, f"/items/{item.id}?ok=saved")
+
+
+@router.get("/items/{item_id}/delete")
+def item_delete_confirm(
+    item_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)
+):
+    item = _load_item(db, item_id)
+    _require_ui_item(item, "deleted")
+    if is_htmx(request):
+        return fragment(request, "_item_delete_modal.html", item=item)
+    return render(request, "item_delete.html", f"Delete {item.name}", "items", item=item)
+
+
+@router.post("/items/{item_id}/delete", dependencies=protected)
+def item_delete(item_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    item = _load_item(db, item_id)
+    _require_ui_item(item, "deleted")
+    repo.delete_item(db, item)
+    db.commit()
+    return redirect(request, "/items?ok=deleted")
+
+
+# --------------------------------------------------------------- settings
+
+
+def _settings_page(request: Request, db: Session, status: int = 200, thresholds: str | None = None, error: str = ""):
+    if thresholds is None:
+        thresholds = c.format_thresholds(default_thresholds(db))
+    return render(
+        request,
+        "settings.html",
+        "Settings",
+        "settings",
+        status=status,
+        thresholds=thresholds,
+        thresholds_error=error,
+        channels=repo.list_channels(db),
+    )
+
+
+@router.get("/settings")
+def settings(request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    return _settings_page(request, db)
+
+
+@router.post("/settings/thresholds", dependencies=protected)
+def settings_thresholds(
+    request: Request, thresholds: str = Form(""), db: Session = Depends(get_db), user: User = Depends(require_admin)
+):
+    try:
+        parsed = c.parse_thresholds(thresholds)
+        if not parsed:
+            raise c.ThresholdError("enter at least one threshold, for example 30,14,7,1")
+    except c.ThresholdError as e:
+        return _settings_page(request, db, 422, thresholds, str(e))
+    repo.set_setting(db, SETTING_DEFAULT_THRESHOLDS, c.format_thresholds(parsed))
+    db.commit()
+    return redirect(request, "/settings?ok=thr")
+
+
+# --------------------------------------------------------------- channels
+
+
+def _channel_form_from(ch) -> ChannelForm:  # noqa: ANN001
+    cfg = ch.config or {}
+    return ChannelForm(
+        kind=ch.kind,
+        id=ch.id,
+        name=ch.name,
+        enabled=ch.enabled,
+        editing=True,
+        host=cfg.get("host", ""),
+        port=cfg.get("port", "587"),
+        security=cfg.get("security", "starttls"),
+        username=cfg.get("username", ""),
+        from_addr=cfg.get("from", ""),
+        to=cfg.get("to", ""),
+        secret_saved=bool(ch.secret_enc),
+    )
+
+
+def _channel_response(request: Request, form: ChannelForm, title: str, status: int = 200) -> HTMLResponse:
+    if is_htmx(request):
+        return fragment(request, "_channel_form.html", status=status, form=form)
+    return render(request, "channel_form.html", title, "settings", status=status, form=form)
+
+
+@router.get("/settings/channels/new")
+def channel_new(request: Request, kind: str = c.CHANNEL_WEBHOOK, user: User = Depends(require_admin)):
+    if kind not in (c.CHANNEL_SMTP, c.CHANNEL_WEBHOOK):
+        kind = c.CHANNEL_WEBHOOK
+    form = ChannelForm(kind=kind)
+    if is_htmx(request):
+        return fragment(request, "_channel_form_modal.html", form=form)
+    return render(request, "channel_form.html", "New channel", "settings", form=form)
+
+
+def _load_channel(db: Session, channel_id: int):  # noqa: ANN202
+    ch = repo.get_channel(db, channel_id)
+    if ch is None:
+        raise AppError(404, "Channel not found", "That channel does not exist.")
+    return ch
+
+
+@router.get("/settings/channels/{channel_id}/edit")
+def channel_edit(channel_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    form = _channel_form_from(_load_channel(db, channel_id))
+    if is_htmx(request):
+        return fragment(request, "_channel_form_modal.html", form=form)
+    return render(request, "channel_form.html", "Edit channel", "settings", form=form)
+
+
+def _parse_channel(request: Request, form: ChannelForm, fields: dict, existing) -> tuple[dict, str] | None:  # noqa: ANN001
+    """Validate a channel form. Returns (config, secret_enc) when valid, else None (errors on the form)."""
+    form.errors = {}
+    form.name = fields["name"].strip()
+    form.enabled = fields["enabled"] == "on"
+    if not form.name or len(form.name) > 80:
+        form.errors["name"] = "Enter a name of up to 80 characters."
+    secret, config = "", {}
+    if form.kind == c.CHANNEL_WEBHOOK:
+        secret = fields["webhook_url"].strip()
+        if not secret and existing is None:
+            form.errors["webhook_url"] = "Enter the webhook URL."
+        elif secret:
+            err = notify.validate_webhook_url(secret)
+            if err:
+                form.errors["webhook_url"] = err
+    else:
+        form.host, form.port = fields["host"].strip(), fields["port"].strip()
+        form.security, form.username = fields["security"], fields["username"].strip()
+        form.from_addr, form.to = fields["from_addr"].strip(), fields["to"].strip()
+        secret = fields["password"]
+        if not form.host:
+            form.errors["host"] = "Enter the SMTP host."
+        if not (form.port.isdigit() and 1 <= int(form.port) <= 65535):
+            form.errors["port"] = "Enter a port between 1 and 65535."
+        if form.security not in (notify.SMTP_STARTTLS, notify.SMTP_TLS, notify.SMTP_NONE):
+            form.errors["security"] = "Choose a connection security mode."
+        if form.username and form.security == notify.SMTP_NONE:
+            form.errors["security"] = "Credentials cannot be sent without TLS."
+        try:
+            notify.parse_addresses(form.from_addr)
+        except ValueError:
+            form.errors["from_addr"] = "Enter a valid sender address."
+        try:
+            notify.parse_addresses(form.to)
+        except ValueError as e:
+            form.errors["to"] = str(e)
+        config = {
+            "host": form.host,
+            "port": form.port,
+            "security": form.security,
+            "username": form.username,
+            "from": form.from_addr,
+            "to": form.to,
+        }
+    if form.errors:
+        return None
+    if secret:
+        return config, request.app.state.box.seal(secret)
+    return config, existing.secret_enc if existing is not None else ""
+
+
+def _channel_fields(
+    name: str = Form(""),
+    enabled: str = Form(""),
+    webhook_url: str = Form(""),
+    host: str = Form(""),
+    port: str = Form(""),
+    security: str = Form(""),
+    username: str = Form(""),
+    from_addr: str = Form(""),
+    to: str = Form(""),
+    password: str = Form(""),
+) -> dict:
+    return {
+        "name": name,
+        "enabled": enabled,
+        "webhook_url": webhook_url,
+        "host": host,
+        "port": port,
+        "security": security,
+        "username": username,
+        "from_addr": from_addr,
+        "to": to,
+        "password": password,
+    }
+
+
+@router.post("/settings/channels", dependencies=protected)
+def channel_create(
+    request: Request,
+    kind: str = Form(""),
+    fields: dict = Depends(_channel_fields),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+):
+    if kind not in (c.CHANNEL_SMTP, c.CHANNEL_WEBHOOK):
+        raise AppError(400, "Bad request", "Unknown channel kind.")
+    form = ChannelForm(kind=kind)
+    parsed = _parse_channel(request, form, fields, None)
+    if parsed:
+        try:
+            repo.create_channel(db, form.name, kind, parsed[0], parsed[1], form.enabled)
+            db.commit()
+            return redirect(request, "/settings?ok=channel")
+        except ConflictError:
+            db.rollback()
+            form.errors["name"] = "A channel with this name already exists."
+    return _channel_response(request, form, "New channel", 422)
+
+
+@router.post("/settings/channels/{channel_id}", dependencies=protected)
+def channel_update(
+    channel_id: int,
+    request: Request,
+    fields: dict = Depends(_channel_fields),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+):
+    ch = _load_channel(db, channel_id)
+    form = ChannelForm(kind=ch.kind, id=ch.id, editing=True, secret_saved=bool(ch.secret_enc))
+    parsed = _parse_channel(request, form, fields, ch)
+    if parsed:
+        try:
+            repo.update_channel(db, ch, form.name, parsed[0], parsed[1], form.enabled)
+            db.commit()
+            return redirect(request, "/settings?ok=channel")
+        except ConflictError:
+            db.rollback()
+            form.errors["name"] = "A channel with this name already exists."
+    return _channel_response(request, form, "Edit channel", 422)
+
+
+@router.post("/settings/channels/{channel_id}/delete", dependencies=protected)
+def channel_delete(
+    channel_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)
+):
+    repo_ch = repo.get_channel(db, channel_id)
+    if repo_ch:
+        repo.delete_channel(db, repo_ch)
+        db.commit()
+    return redirect(request, "/settings?ok=chdel")
+
+
+@router.post("/settings/channels/{channel_id}/test", dependencies=protected)
+def channel_test(channel_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    ch = _load_channel(db, channel_id)
+    st = request.app.state
+    try:
+        notifier = notify.build(ch, st.box, allow_private=st.cfg.allow_private_targets)
+        notifier.send(
+            notify.Message(
+                subject="[Expirivo] Test notification",
+                body="This is a test message from Expirivo. If you can read it, this channel works.",
+                test=True,
+                item_name="Test item",
+                days_left=30,
+                threshold=30,
+            )
+        )
+        ok, message = True, "Test message sent."
+    except Exception as e:  # noqa: BLE001 - shown to the admin; never includes secrets
+        ok, message = False, f"Test failed: {e}"
+    if is_htmx(request):
+        return fragment(request, "_test_result.html", ok=ok, message=message)
+    raise AppError(200, "Test result", message)
+
+
+# ------------------------------------------------------------------ users
+
+
+@dataclass
+class UsersView:
+    form: AccountForm = field(default_factory=AccountForm)
+    row_error: str = ""
+
+
+def _users_page(request: Request, db: Session, status: int = 200, form: AccountForm | None = None, row_error: str = ""):
+    return render(
+        request,
+        "users.html",
+        "Users",
+        "settings",
+        status=status,
+        users=repo.list_users(db),
+        form=form or AccountForm(),
+        row_error=row_error,
+    )
+
+
+@router.get("/settings/users")
+def users(request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    return _users_page(request, db)
+
+
+@router.post("/settings/users", dependencies=protected)
+def user_create(
+    request: Request,
+    username: str = Form(""),
+    email: str = Form(""),
+    role: str = Form(""),
+    password: str = Form(""),
+    confirm: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+):
+    form = AccountForm(username=username.strip(), email=email.strip())
+    form.errors = validate_account(form.username, form.email, password, confirm, True)
+    if role not in (c.ROLE_ADMIN, c.ROLE_USER):
+        form.errors["role"] = "Choose a role."
+    if form.errors:
+        return _users_page(request, db, 422, form)
+    try:
+        repo.create_user(db, form.username, form.email, request.app.state.hasher.hash(password), role)
+        db.commit()
+    except ConflictError:
+        db.rollback()
+        form.errors["username"] = "That username is taken."
+        return _users_page(request, db, 422, form)
+    return redirect(request, "/settings/users?ok=user")
+
+
+def _target_user(db: Session, user_id: int) -> User:
+    u = repo.get_user(db, user_id)
+    if u is None:
+        raise AppError(404, "User not found", "That user does not exist.")
+    return u
+
+
+def _last_admin(db: Session, u: User) -> bool:
+    return u.role == c.ROLE_ADMIN and not u.disabled and repo.count_active_admins(db) <= 1
+
+
+@router.post("/settings/users/{user_id}/role", dependencies=protected)
+def user_role(
+    user_id: int,
+    request: Request,
+    role: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+):
+    u = _target_user(db, user_id)
+    if role not in (c.ROLE_ADMIN, c.ROLE_USER):
+        raise AppError(400, "Bad request", "Unknown role.")
+    if role != u.role and u.role == c.ROLE_ADMIN and _last_admin(db, u):
+        return _users_page(request, db, 409, row_error="At least one active administrator is required.")
+    u.role = role
+    db.commit()
+    return redirect(request, "/settings/users?ok=userupd")
+
+
+@router.post("/settings/users/{user_id}/status", dependencies=protected)
+def user_status(
+    user_id: int,
+    request: Request,
+    disabled: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+):
+    u = _target_user(db, user_id)
+    disable = disabled == "1"
+    if disable and _last_admin(db, u):
+        return _users_page(request, db, 409, row_error="At least one active administrator is required.")
+    repo.set_user_disabled(db, u, disable)
+    db.commit()
+    return redirect(request, "/settings/users?ok=userupd")
+
+
+@router.post("/settings/users/{user_id}/password", dependencies=protected)
+def user_password(
+    user_id: int,
+    request: Request,
+    password: str = Form(""),
+    confirm: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+):
+    u = _target_user(db, user_id)
+    errs = validate_account(u.username, "", password, confirm, True)
+    if "password" in errs or "confirm" in errs:
+        return _users_page(
+            request, db, 422, row_error=f"Password for {u.username}: {errs.get('password') or errs.get('confirm')}"
+        )
+    u.password_hash = request.app.state.hasher.hash(password)
+    repo.delete_user_sessions(db, u.id)
+    db.commit()
+    return redirect(request, "/settings/users?ok=userupd")
+
+
+# ---------------------------------------------------------------- targets
+
+
+@dataclass
+class TargetKind:
+    kind: str
+    source: str
+    path: str
+    nav: str
+    title: str
+    blurb: str
+    notice: str
+    label: str
+    placeholder: str
+    empty: str
+    validate: object
+    normalize: object
+
+
+TLS_KIND = TargetKind(
+    c.TARGET_TLS,
+    c.SOURCE_TLS,
+    "/settings/probes",
+    "probes",
+    "TLS probe targets",
+    "Expirivo connects to these TLS endpoints, reads the leaf certificate expiry date and keeps an item up to date "
+    "for each. Items created this way are read-only. Probes run about once an hour.",
+    "Probes connect to the hosts you list from the Expirivo server. Only administrators can manage them, and "
+    "private, loopback and link-local addresses are blocked unless the operator allows them.",
+    "Host and port",
+    "example.com:443",
+    "Add a host and port, for example example.com:443.",
+    validate_target,
+    str.lower,
+)
+RDAP_KIND = TargetKind(
+    c.TARGET_RDAP,
+    c.SOURCE_RDAP,
+    "/settings/domains",
+    "domains",
+    "Domains (RDAP)",
+    "Expirivo asks the registry (through RDAP) when each domain registration expires and keeps an item up to date "
+    "for it. Items created this way are read-only. Domains are checked a few times a day. Some country-code "
+    "registries do not offer RDAP; the result column says so.",
+    "Lookups go to registry servers published by IANA, not to addresses you enter. Only administrators can "
+    "manage this list.",
+    "Domain name",
+    "example.com",
+    "Add a domain name, for example example.com.",
+    validate_domain,
+    lambda s: s.lower().removesuffix("."),
+)
+MAX_TARGETS = 200
+
+
+@dataclass
+class TargetForm:
+    value: str = ""
+    owner: str = ""
+    tags: str = ""
+    errors: dict[str, str] = field(default_factory=dict)
+
+
+def refresh_async(request: Request, source: str) -> None:
+    sched = request.app.state.scheduler
+    if sched is None:
+        return
+
+    def run() -> None:
+        try:
+            sched.refresh_by_name(source)
+        except Exception as e:  # noqa: BLE001 - the scheduler also records failures on each target
+            log.warning("background refresh failed source=%s err=%s", source, e)
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def _targets_page(request: Request, db: Session, k: TargetKind, status: int = 200, form: TargetForm | None = None):
+    return render(
+        request,
+        "probes.html",
+        k.title,
+        "settings",
+        status=status,
+        k=k,
+        targets=repo.list_targets(db, k.kind),
+        form=form or TargetForm(),
+    )
+
+
+def _register_target_routes(k: TargetKind) -> None:
+    @router.get(k.path, name=f"targets_{k.kind}")
+    def listing(request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+        return _targets_page(request, db, k)
+
+    @router.post(k.path, dependencies=protected, name=f"targets_create_{k.kind}")
+    def create(
+        request: Request,
+        value: str = Form(""),
+        owner: str = Form(""),
+        tags: str = Form(""),
+        db: Session = Depends(get_db),
+        user: User = Depends(require_admin),
+    ):
+        form = TargetForm(value=value.strip(), owner=owner.strip(), tags=tags)
+        norm = k.normalize(form.value)
+        err = k.validate(norm)
+        if err:
+            form.errors["value"] = err
+        if len(form.owner) > 100:
+            form.errors["owner"] = "Use at most 100 characters."
+        if repo.count_targets(db, k.kind) >= MAX_TARGETS:
+            form.errors["value"] = "The limit of 200 targets is reached."
+        if form.errors:
+            return _targets_page(request, db, k, 422, form)
+        try:
+            repo.create_target(db, k.kind, norm, form.owner, tags.split(","))
+            db.commit()
+        except ConflictError:
+            db.rollback()
+            form.errors["value"] = "This target already exists."
+            return _targets_page(request, db, k, 422, form)
+        refresh_async(request, k.source)
+        return redirect(request, k.path + "?ok=probe")
+
+    @router.post(k.path + "/refresh", dependencies=protected, name=f"targets_refresh_{k.kind}")
+    def refresh(request: Request, user: User = Depends(require_admin)):
+        refresh_async(request, k.source)
+        return redirect(request, k.path + "?ok=probe")
+
+    @router.post(k.path + "/{target_id}/delete", dependencies=protected, name=f"targets_delete_{k.kind}")
+    def delete(target_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+        t = repo.get_target(db, target_id)
+        if t and t.kind == k.kind:
+            repo.delete_target(db, t)
+            db.commit()
+        refresh_async(request, k.source)
+        return redirect(request, k.path + "?ok=probedel")
+
+
+for _k in (TLS_KIND, RDAP_KIND):
+    _register_target_routes(_k)
+
+
+# ----------------------------------------------------------------- tokens
+
+TOKEN_PREFIX = "exp_"
+
+
+def _tokens_page(request: Request, db: Session, status: int = 200, **extra):  # noqa: ANN003
+    data = {
+        "tokens": repo.list_api_tokens(db),
+        "new_token": "",
+        "new_name": "",
+        "name": "",
+        "scope": c.SCOPE_READ,
+        "errors": {},
+    }
+    data.update(extra)
+    return render(request, "tokens.html", "API tokens", "settings", status=status, **data)
+
+
+@router.get("/settings/tokens")
+def tokens(request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    return _tokens_page(request, db)
+
+
+@router.post("/settings/tokens", dependencies=protected)
+def token_create(
+    request: Request,
+    name: str = Form(""),
+    scope: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+):
+    name = name.strip()
+    errors = {}
+    if not name or len(name) > 80:
+        errors["name"] = "Enter a name of up to 80 characters, for example the system that will use it."
+    if scope not in (c.SCOPE_READ, c.SCOPE_WRITE):
+        errors["scope"] = "Choose a scope."
+    if errors:
+        return _tokens_page(request, db, 422, name=name, scope=scope, errors=errors)
+    raw, _ = new_token()
+    secret = TOKEN_PREFIX + raw
+    repo.create_api_token(db, name, hash_token(secret), scope, user.id)
+    db.commit()
+    return _tokens_page(request, db, new_token=secret, new_name=name)
+
+
+@router.post("/settings/tokens/{token_id}/delete", dependencies=protected)
+def token_delete(token_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    repo.delete_api_token(db, token_id)
+    db.commit()
+    return redirect(request, "/settings/tokens?ok=tokendel")
+
+
+__all__ = ["RedirectResponse", "Status", "router"]
