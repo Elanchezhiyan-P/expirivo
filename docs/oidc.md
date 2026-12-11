@@ -17,7 +17,7 @@ Register this redirect URL at the provider: `https://expirivo.example.com/auth/o
 
 ## What is verified
 
-The authorization code flow uses PKCE (S256), a random `state` bound to the browser by a cookie and valid for ten minutes and one use, and a `nonce`. The ID token signature, issuer, audience and expiry are checked by `go-oidc`, and the nonce is compared.
+The authorization code flow uses PKCE (S256), a random `state` bound to the browser by a cookie and valid for ten minutes and one use, and a `nonce`. The ID token signature, issuer, audience and expiry are checked by `joserfc`, and the nonce is compared.
 
 ## Who may sign in
 

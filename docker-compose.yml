@@ -1,24 +1,44 @@
-# Example deployment. Put a TLS-terminating reverse proxy in front of this
-# (see docs/reverse-proxy.md): session cookies are Secure and need HTTPS.
+# Example deployment: Expirivo plus PostgreSQL. Put a TLS-terminating reverse
+# proxy in front (see docs/reverse-proxy.md): session cookies are Secure.
 #
-# Generate the master key once and keep it safe, outside the data volume:
-#   docker run --rm ghcr.io/elanchezhiyan-p/expirivo genkey
+# 1. Generate the master key once and keep it outside the database volume:
+#      docker compose run --rm expirivo genkey > master.key
+# 2. Create a .env next to this file with POSTGRES_PASSWORD=<a long random value>
+# 3. docker compose up -d
 services:
-  expirivo:
-    image: ghcr.io/elanchezhiyan-p/expirivo:latest
+  db:
+    image: postgres:17
     restart: unless-stopped
+    environment:
+      POSTGRES_DB: expirivo
+      POSTGRES_USER: expirivo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U expirivo -d expirivo"]
+      interval: 5s
+      retries: 10
+
+  expirivo:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "127.0.0.1:8080:8080"
     environment:
+      EXPIRIVO_DATABASE_URL: postgresql://expirivo:${POSTGRES_PASSWORD}@db:5432/expirivo
       EXPIRIVO_MASTER_KEY_FILE: /run/secrets/expirivo_master_key
       EXPIRIVO_BASE_URL: https://expirivo.example.com
       EXPIRIVO_TRUST_PROXY: "true"
       EXPIRIVO_TZ: UTC
     secrets:
       - expirivo_master_key
-    volumes:
-      - expirivo-data:/data
     read_only: true
+    tmpfs:
+      - /tmp
     cap_drop:
       - ALL
     security_opt:
@@ -29,4 +49,4 @@ secrets:
     file: ./master.key
 
 volumes:
-  expirivo-data:
+  pgdata:

@@ -1,9 +1,12 @@
 .git
-bin
-dist
+.venv
+.github
 docs
+tests
 *.db
-*.db-wal
-*.db-shm
 *.key
 .env
+__pycache__
+.pytest_cache
+.ruff_cache
+*.egg-info

@@ -4,8 +4,8 @@ Thanks for helping. Please open an issue before starting anything large.
 
 ## Ground rules
 
-- Keep it one binary, one SQLite file, no CGO, no Node toolchain, no CDN assets.
-- Standard library first. A new dependency needs a one-line justification in the pull request and must be actively maintained.
+- Keep it a single Python package on PostgreSQL, with no Node toolchain and no CDN assets.
+- Prefer the standard library. A new dependency needs a one-line justification in the pull request and must be actively maintained.
 - Never add a way to store secret values. Expirivo tracks metadata only.
 - No speculative features beyond the current milestone (see the README status section).
 - Record significant decisions as a short ADR in `docs/adr`.
@@ -13,11 +13,12 @@ Thanks for helping. Please open an issue before starting anything large.
 ## Workflow
 
 ```sh
-make fmt vet lint test
-make race        # on Linux/macOS, or Windows with gcc
+ruff check .
+ruff format --check .
+python -m pytest
 ```
 
-CI runs lint, `go test -race` and cross-compiles all six targets. Tests should be table driven where it fits. Threshold logic uses an injected clock; store tests use a temporary SQLite file; handler tests use `httptest`.
+CI runs ruff and pytest. Set `EXPIRIVO_TEST_DATABASE_URL` to a disposable PostgreSQL database to run the suite on PostgreSQL; without it a temporary SQLite file is used. Threshold logic uses an injected clock; web tests use FastAPI's `TestClient`.
 
 ## Commits
 

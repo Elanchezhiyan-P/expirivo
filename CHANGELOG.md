@@ -4,6 +4,13 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Changed
+
+- Rewrote the application in Python (FastAPI, SQLAlchemy, Alembic) with PostgreSQL as the database, replacing the Go and SQLite implementation. Features, UI, security model and alert semantics are unchanged.
+- Configuration now uses `EXPIRIVO_DATABASE_URL`, `EXPIRIVO_HOST` and `EXPIRIVO_PORT` instead of `EXPIRIVO_DB` and `EXPIRIVO_ADDR`; a `.env` file is read from the working directory.
+- JOSE and OIDC ID-token verification uses `joserfc`; Argon2id uses `argon2-cffi`; encryption uses `cryptography` (AES-256-GCM, same `v1:` format).
+- Added a Dockerfile and a compose file that runs Expirivo with PostgreSQL, and a WSGI entry point for Passenger/cPanel hosting.
+
 ### Added (Milestone 4)
 
 - Microsoft Entra ID discovery: client secrets and certificates of app registrations, through Microsoft Graph (`Application.Read.All`).
@@ -33,5 +40,5 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - Threshold engine (30, 14, 7, 1 days plus one expired alert), fire-once alert records that survive restarts.
 - AES-256-GCM encryption of saved secrets, `genkey` and `rotate-key` commands.
 - CSRF protection, security headers with a strict CSP, login rate limiting, SSRF guard for webhooks.
-- Embedded migrations, WAL mode, `/healthz`, graceful shutdown, structured logs.
-- Makefile, Dockerfile, docker-compose example, GoReleaser config, GitHub Actions CI.
+- Migrations at startup, `/healthz`, graceful shutdown, structured logs.
+- Dockerfile, docker-compose example, GitHub Actions CI.

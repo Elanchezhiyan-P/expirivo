@@ -1,31 +1,33 @@
-# 1. Stack: Go, pure-Go SQLite, html/template, HTMX 2
+# 1. Stack: Python, FastAPI, PostgreSQL, Jinja2, HTMX 2
 
-Status: accepted
+Status: accepted (supersedes the original Go and SQLite decision, replaced in 0.5.0)
 
 ## Context
 
-Expirivo must be one static binary with one SQLite file, low memory, trivial hosting, and no frontend toolchain.
+Expirivo started as a Go binary with SQLite. The project moved to Python with PostgreSQL to fit the team's skills and hosting, including shared hosts that run Python through Passenger. Behaviour, UI, security model and alert semantics were kept.
 
 ## Decision
 
-- Go with the standard library (`net/http` with the Go 1.22+ pattern mux, `log/slog`, `embed`, `html/template`).
-- `modernc.org/sqlite` for a pure-Go driver (CGO stays off, cross-compilation is a flag away). WAL, a 5 second busy timeout, foreign keys and `BEGIN IMMEDIATE` transactions are set in the DSN.
-- Embedded SQL migrations run at startup through a ~40 line runner instead of a migration library. Queries use `database/sql` with only `?` placeholders and ANSI types, so PostgreSQL can be added later; the DDL (`INTEGER PRIMARY KEY`) will then need per-dialect migration folders.
-- `html/template` instead of templ: no generate step, no extra tool in CI. The cost is that template errors surface at runtime; every page template is parsed at startup, so a broken template fails fast, and handler tests render the main pages.
-- HTMX **2.0.11** is vendored. GitHub marks 4.0.2 as the latest release, but the project still publishes 2.x as the npm `latest` channel and 4.x as `next`. Version 2 was chosen as the long-term-stable line; moving to 4 is a contained change (one vendored file, template attribute review) and should be its own ADR.
-- `github.com/goccy/go-yaml` for YAML because `gopkg.in/yaml.v3` has had no release since 2022.
+- FastAPI on uvicorn, with Jinja2 templates (autoescape on) and a strict CSP. The browser UI is server rendered; HTMX **2.0.11** is vendored (2.x is the long-term-stable line; moving to 4 should be its own ADR).
+- PostgreSQL through SQLAlchemy 2 (synchronous sessions) and `psycopg` 3. Synchronous access keeps the code simple and the workload is small; route handlers that touch the database are plain `def` functions that FastAPI runs in a thread pool.
+- Alembic migrations run programmatically at startup. A test fails if the migration and the models drift apart.
+- Tests run on PostgreSQL when `EXPIRIVO_TEST_DATABASE_URL` is set, each test in its own schema, and fall back to a temporary SQLite file otherwise, so contributors without PostgreSQL can still run the suite.
+- `PyYAML` for the config file and the YAML inventory (`safe_load` only).
+- `a2wsgi` exposes the app as WSGI for Passenger/cPanel.
 
 ## Dependencies
 
-| Module | Why |
+| Package | Why |
 |---|---|
-| `modernc.org/sqlite` | Pure-Go SQLite driver |
-| `golang.org/x/crypto` | Argon2id (the only non-stdlib crypto package allowed) |
-| `github.com/goccy/go-yaml` | Config file and the YAML inventory |
-| `github.com/coreos/go-oidc/v3` (M3) | OIDC discovery and ID token verification; see ADR 7 |
-| `golang.org/x/oauth2` (M3) | Authorization code exchange with PKCE, used by go-oidc |
-| `github.com/go-jose/go-jose/v4` (M3, tests and indirect) | JOSE primitives of go-oidc; tests use it to sign tokens in a mock provider |
+| `fastapi`, `uvicorn`, `jinja2`, `python-multipart` | Web framework, server, templates, form parsing |
+| `sqlalchemy`, `alembic`, `psycopg[binary]` | Database access and migrations |
+| `argon2-cffi` | Argon2id password hashing |
+| `cryptography` | AES-256-GCM for saved secrets |
+| `joserfc` | OIDC ID-token verification; see ADR 7 |
+| `httpx` | Outbound HTTP for webhooks, RDAP, OIDC and Microsoft Graph, through the SSRF guard |
+| `pyyaml` | Config file and inventory |
+| `a2wsgi` | WSGI entry point |
 
 ## Consequences
 
-Binary is about 15 MB; idle working set is about 15 MB. SQLite through a transpiled C runtime is slower than the C driver under heavy load, which is irrelevant at this workload.
+Memory use is higher than the Go binary (tens of megabytes more at idle) and deployment needs a Python runtime and a PostgreSQL server. In exchange the code is easier to extend for the team, and PostgreSQL gives proper concurrent writes, backups with `pg_dump`, and room to grow.

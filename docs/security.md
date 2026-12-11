@@ -4,9 +4,9 @@
 
 Metadata only: name, type, owner, tags, expiry date, source, notes, renewal link. Expirivo has no field for secret values and the UI tells users not to paste them into notes.
 
-Usernames and emails are stored in plaintext because they are used for lookup. Protect the database file with host-level disk encryption and restrictive permissions (`chmod 600`, owned by the service user). The SQLite WAL files (`-wal`, `-shm`) live next to it and need the same protection.
+Usernames and emails are stored in plaintext because they are used for lookup. Protect the PostgreSQL data directory with host-level disk encryption, give Expirivo a dedicated database role with no superuser rights, and require TLS for connections that leave the host (`?sslmode=require` in the URL).
 
-Backups: SQLite runs in WAL mode, so a file copy must include `expirivo.db-wal` and `expirivo.db-shm`, or use `sqlite3 expirivo.db ".backup copy.db"` for a consistent snapshot. Back up the master key separately from the database; the two together unlock saved secrets.
+Backups: use `pg_dump` for a consistent snapshot. Back up the master key separately from the database; the two together unlock saved secrets.
 
 ## Passwords
 
@@ -66,8 +66,8 @@ SMTP targets are chosen by administrators as well. Prefer network egress rules t
 
 ## Transport
 
-When `EXPIRIVO_TLS_CERT` and `EXPIRIVO_TLS_KEY` are set, the server uses TLS 1.3 only and leaves `CurvePreferences` unset, so Go's default hybrid post-quantum key exchange (X25519MLKEM768) stays enabled. For a reverse proxy see [reverse-proxy.md](reverse-proxy.md).
+When `EXPIRIVO_TLS_CERT` and `EXPIRIVO_TLS_KEY` are set, the server uses TLS 1.3 only. Key exchange groups are whatever the linked OpenSSL offers, so hybrid post-quantum groups are available when OpenSSL supports them. For a reverse proxy see [reverse-proxy.md](reverse-proxy.md).
 
 ## Container
 
-The image is distroless, runs as UID 65532, and works with a read-only root filesystem (only `/data` is written).
+The image is based on `python:3.12-slim`, runs as UID 65532, and works with a read-only root filesystem (all state is in PostgreSQL).

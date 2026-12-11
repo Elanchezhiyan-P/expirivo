@@ -2,9 +2,8 @@
 
 Self-hosted expiry tracker for DevOps teams. Track TLS certificates, domains, API keys, client secrets, licences, subscriptions and support contracts, and get alerted before they expire.
 
-- One static binary, one SQLite file, about 15 MB of memory at idle.
+- Python (FastAPI) with PostgreSQL. Server-rendered HTML with HTMX, no Node toolchain, no SPA, no CDN: every asset is vendored and works offline.
 - Sources: web UI, YAML inventory, TLS probe, RDAP domain expiry, Microsoft Entra ID app secrets and certificates, and a JSON API.
-- Server-rendered HTML with HTMX. No Node toolchain, no SPA, no CDN: everything is embedded and works offline.
 - Stores **metadata only** (name, type, owner, tags, expiry date, notes, renewal link). Never secret values.
 
 ![Dashboard](docs/screenshots/dashboard.jpg)
@@ -23,23 +22,30 @@ Self-hosted expiry tracker for DevOps teams. Track TLS certificates, domains, AP
 
 ## Status
 
-Milestones 1 to 4 are implemented: the web UI and scheduler, `check` mode with a YAML inventory and TLS probe, OIDC login with RDAP domain expiry and a JSON API, and Microsoft Entra ID discovery. Entra ID and OIDC are tested against mocks, not live services. See [CHANGELOG.md](CHANGELOG.md).
+Milestones 1 to 4 are implemented (rewritten from Go to Python with PostgreSQL in 0.5.0): the web UI and scheduler, `check` mode with a YAML inventory and TLS probe, OIDC login with RDAP domain expiry and a JSON API, and Microsoft Entra ID discovery. Entra ID and OIDC are tested against mocks, not live services. See [CHANGELOG.md](CHANGELOG.md).
 
-## Five-minute quickstart
+## Quickstart (local)
 
-You need Go 1.27 or newer to build from source, or Docker to use the image.
+You need Python 3.11 or newer and a PostgreSQL database.
 
-```sh
-# 1. Build
-make build                       # produces bin/expirivo
+```powershell
+# 1. Install (Windows PowerShell; on Linux/macOS use: source .venv/bin/activate)
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
 
-# 2. Create a master key. Keep it somewhere safe, outside the database.
-./bin/expirivo genkey > master.key
-chmod 600 master.key
+# 2. Create two databases once: expirivo (the app) and expirivo_test (tests only)
+#    pgAdmin: right-click Databases > Create > Database, or:
+#    psql -U postgres -c "CREATE DATABASE expirivo" -c "CREATE DATABASE expirivo_test"
 
-# 3. Run
-export EXPIRIVO_MASTER_KEY_FILE=$PWD/master.key
-./bin/expirivo serve
+# 3. Create the master key. Keep it somewhere safe, outside the database.
+python -m expirivo genkey > master.key
+
+# 4. Copy .env.example to .env and put your database password in it
+copy .env.example .env
+
+# 5. Run (tables are created automatically on first start)
+python -m expirivo serve
 ```
 
 Open <http://localhost:8080>, create the administrator account, then:
@@ -48,17 +54,23 @@ Open <http://localhost:8080>, create the administrator account, then:
 2. **Add item** for each thing that expires.
 3. Leave it running. The scheduler evaluates every 15 minutes and sends each alert once.
 
+`.env` is read from the working directory and never overrides variables that are already set. The database URL format is `postgresql://USER:PASSWORD@HOST:PORT/DATABASE`; percent-encode special characters in the password. If you have several PostgreSQL servers, use the port of the one you created the databases in.
+
 Session cookies are `Secure`, so browsers only keep them over HTTPS. `http://localhost` is treated as secure by modern browsers, which is why the steps above work. For any other host, put a TLS proxy in front ([docs/reverse-proxy.md](docs/reverse-proxy.md)) or set `EXPIRIVO_TLS_CERT` and `EXPIRIVO_TLS_KEY`.
 
 ### Docker
 
 ```sh
-docker build -t expirivo .
-docker run --rm expirivo genkey > master.key
-docker compose up -d            # see docker-compose.yml
+docker compose run --rm expirivo genkey > master.key
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
+docker compose up -d            # Expirivo plus PostgreSQL, see docker-compose.yml
 ```
 
-The image is based on distroless and runs as a non-root user (65532). Data lives in `/data`.
+The image runs as a non-root user (65532) with a read-only root filesystem. All state lives in PostgreSQL.
+
+### Shared hosting (cPanel / Passenger)
+
+`expirivo/wsgi.py` exposes a WSGI `application` (through `a2wsgi`) for Passenger. The scheduler runs inside the process, so choose a setup that keeps one process alive, or run `python -m expirivo check` from cron instead.
 
 ## Configuration
 
@@ -67,8 +79,8 @@ Environment variables, plus an optional YAML file (`--config` or `EXPIRIVO_CONFI
 | Variable | Default | Purpose |
 |---|---|---|
 | `EXPIRIVO_MASTER_KEY` / `EXPIRIVO_MASTER_KEY_FILE` | required | 32-byte base64 key that encrypts saved secrets. `serve` refuses to start without it. |
-| `EXPIRIVO_ADDR` | `:8080` | Listen address |
-| `EXPIRIVO_DB` | `expirivo.db` | SQLite file |
+| `EXPIRIVO_DATABASE_URL` | required | PostgreSQL URL, for example `postgresql://user:pass@localhost:5432/expirivo` |
+| `EXPIRIVO_HOST`, `EXPIRIVO_PORT` | `127.0.0.1`, `8080` | Listen address (use `0.0.0.0` in a container) |
 | `EXPIRIVO_TZ` | `UTC` | Time zone that defines "today" |
 | `EXPIRIVO_SCHEDULER_INTERVAL` | `15m` | How often items are evaluated (minimum `1m`) |
 | `EXPIRIVO_BASE_URL` | empty | Public URL, used for links inside alerts |
@@ -80,7 +92,7 @@ Environment variables, plus an optional YAML file (`--config` or `EXPIRIVO_CONFI
 | `EXPIRIVO_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME`, `_AUTO_CREATE` | empty | OpenID Connect login ([docs/oidc.md](docs/oidc.md)); needs `EXPIRIVO_BASE_URL` |
 | `EXPIRIVO_ENTRA_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET` | empty | Entra ID app secret and certificate discovery ([docs/sources.md](docs/sources.md)) |
 
-Commands: `serve`, `check`, `genkey`, `rotate-key`, `healthcheck`, `version`. Health endpoint: `GET /healthz`.
+Commands (`python -m expirivo <command>` or the `expirivo` script): `serve`, `check`, `genkey`, `rotate-key`, `healthcheck`, `version`. Health endpoint: `GET /healthz`.
 
 ### Check mode for cron and CI
 
@@ -116,14 +128,15 @@ Passwords use Argon2id, saved secrets use AES-256-GCM, sessions and CSRF are on 
 
 ## Development
 
-```sh
-make fmt vet lint test    # everything CI runs, except -race
-make race                 # needs cgo (Linux or macOS, or Windows with gcc)
-make cross                # cross-compile all six targets into dist/
+```powershell
+ruff check .                  # lint
+python -m pytest              # tests
 ```
+
+Tests run on PostgreSQL when `EXPIRIVO_TEST_DATABASE_URL` is set (each test uses its own throwaway schema, so use a dedicated database) and fall back to a temporary SQLite file otherwise.
 
 Architecture decisions are in [docs/adr](docs/adr). Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 
-Apache-2.0. See [LICENSE](LICENSE). The vendored HTMX (`internal/web/static/htmx.min.js`) is 0BSD; its licence is next to it.
+Apache-2.0. See [LICENSE](LICENSE). The vendored HTMX (`expirivo/static/htmx.min.js`) is 0BSD; its licence is next to it.
