@@ -1,0 +1,27 @@
+{% import "_macros.html" as m %}
+<aside class="auth-art" aria-label="About Expirivo">
+  <a class="auth-logo" href="/">{{ m.logo() }}<span>Expirivo</span></a>
+  <div class="art-copy">
+    <h2>Know before it expires.</h2>
+    <p>One calm place for every certificate, domain, key and contract. The right person gets an alert in time.</p>
+  </div>
+  <div class="art-stage" aria-hidden="true">
+    <div class="art-card art-ring">
+      <svg viewBox="0 0 100 100" width="132" height="132">
+        <defs><linearGradient id="ringg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffa94d"/><stop offset="1" stop-color="#f0489b"/></linearGradient></defs>
+        <circle cx="50" cy="50" r="42" fill="none" stroke="#e7ebf5" stroke-width="9"/>
+        <circle cx="50" cy="50" r="42" fill="none" stroke="url(#ringg)" stroke-width="9" stroke-linecap="round" stroke-dasharray="190 264" transform="rotate(-90 50 50)"/>
+        <text x="50" y="52" text-anchor="middle" font-size="26" font-weight="800" fill="#1c2733">12</text>
+        <text x="50" y="68" text-anchor="middle" font-size="9" font-weight="600" fill="#5d6b7d">days left</text>
+      </svg>
+    </div>
+    <div class="art-card art-tile t-bad"><b>1</b><span>Expired</span></div>
+    <div class="art-card art-tile t-soon"><b>3</b><span>Due in 7 days</span></div>
+    <div class="art-card art-tile t-warn"><b>5</b><span>Due in 30 days</span></div>
+    <div class="art-card art-tile t-ok"><b>24</b><span>Healthy</span></div>
+    <div class="art-card art-list">
+      <div class="art-row"><span class="art-date a-soon"><i>DEC</i>16</span><span class="art-name">example.com<em>Domain</em></span><span class="art-pill a-soon">4 days</span></div>
+      <div class="art-row"><span class="art-date a-ok"><i>JAN</i>21</span><span class="art-name">Stripe API key<em>Payments team</em></span><span class="art-pill a-ok">Healthy</span></div>
+    </div>
+  </div>
+</aside>

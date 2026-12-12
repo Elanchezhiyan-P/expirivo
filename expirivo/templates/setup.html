@@ -1,9 +1,12 @@
 {% extends "layout.html" %}
 {% block content %}
 {% import "_macros.html" as m %}
-<section class="card narrow">
-  <h1>Welcome to Expirivo</h1>
-  <p>Create the administrator account to get started. This screen is only available until the first account exists.</p>
+<div class="auth">
+  {% include "_auth_brand.html" %}
+  <section class="auth-main" aria-labelledby="auth-title">
+    <div class="auth-card">
+  <h1 id="auth-title">Welcome to Expirivo</h1>
+  <p class="auth-sub">Create the administrator account to get started. This screen is only available until the first account exists.</p>
   <form method="post" action="/setup" novalidate>
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <div class="field{% if form.errors.get('username') %} has-error{% endif %}">
@@ -27,7 +30,9 @@
       <input id="pc" name="confirm" type="password" required autocomplete="new-password" aria-describedby="e-pc">
       <div id="e-pc">{{ m.field_error(form.errors.get('confirm')) }}</div>
     </div>
-    <button type="submit" class="btn btn-primary">Create administrator</button>
+    <button type="submit" class="btn btn-primary btn-lg">Create administrator</button>
   </form>
-</section>
+    </div>
+  </section>
+</div>
 {% endblock %}

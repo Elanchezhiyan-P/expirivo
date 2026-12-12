@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     Date,
     DateTime,
@@ -63,6 +64,11 @@ class User(Base):
     def is_admin(self) -> bool:
         return self.role == "admin"
 
+    @property
+    def can_edit(self) -> bool:
+        """Administrators and users may change items; viewers may only look."""
+        return self.role in ("admin", "user")
+
 
 class UserSession(Base):
     __tablename__ = "sessions"
@@ -98,6 +104,10 @@ class Item(Base):
     renewal_link: Mapped[str] = mapped_column(String(500), default="")
     thresholds: Mapped[str] = mapped_column(String(200), default="")
     snoozed_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    owner_email: Mapped[str] = mapped_column(String(254), default="")
+    cost_minor: Mapped[int] = mapped_column(BigInteger, default=0)
+    currency: Mapped[str] = mapped_column(String(3), default="")
+    archived_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now_utc)
     tag_rows: Mapped[list[ItemTag]] = relationship(
@@ -107,6 +117,19 @@ class Item(Base):
     @property
     def tags(self) -> list[str]:
         return [t.tag for t in self.tag_rows]
+
+    @property
+    def archived(self) -> bool:
+        return self.archived_at is not None
+
+    @property
+    def cost_text(self) -> str:
+        """The cost as shown to people, for example ``1,200.50 EUR``; empty when no cost is set."""
+        if not self.cost_minor:
+            return ""
+        major, minor = divmod(self.cost_minor, 100)
+        amount = f"{major:,}.{minor:02d}" if minor else f"{major:,}"
+        return f"{amount} {self.currency}".strip()
 
     @property
     def threshold_list(self) -> list[int]:
@@ -134,7 +157,9 @@ class Channel(Base):
 
 class Alert(Base):
     __tablename__ = "alerts"
-    __table_args__ = (UniqueConstraint("item_id", "threshold", "expiry_date", "channel_id", name="ux_alert_key"),)
+    __table_args__ = (
+        UniqueConstraint("item_id", "threshold", "expiry_date", "channel_id", "recipient", name="ux_alert_key"),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     item_id: Mapped[int] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"))
     threshold: Mapped[int] = mapped_column(Integer)
@@ -144,6 +169,7 @@ class Alert(Base):
     error: Mapped[str] = mapped_column(Text, default="")
     attempts: Mapped[int] = mapped_column(Integer, default=1)
     sent_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now_utc)
+    recipient: Mapped[str] = mapped_column(String(254), default="")  # set when sent straight to an item's owner
     channel: Mapped[Channel] = relationship(lazy="joined")
 
 

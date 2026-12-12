@@ -67,7 +67,12 @@ FLASH = {
     "imported": "Items imported.",
     "digest": "Digest settings saved.",
     "feed": "Calendar link created.",
-    "bulkdeleted": "Selected items deleted.",
+    "archived": "Item archived. Alerts are paused; restore it from the Archive view.",
+    "restored": "Item restored.",
+    "bulkarchived": "Selected items archived.",
+    "bulkrestored": "Selected items restored.",
+    "ownermail": "Owner emails updated.",
+    "bulkdeleted": "Selected archived items deleted.",
     "bulksnoozed": "Selected items snoozed.",
     "bulkunsnoozed": "Snooze removed from the selected items.",
     "bulkowner": "Owner updated on the selected items.",
@@ -231,6 +236,12 @@ def optional_user(request: Request, db: Session = Depends(get_db)) -> User | Non
 def require_user(request: Request, user: User | None = Depends(optional_user)) -> User:
     if user is None:
         raise RedirectTo("/login")
+    return user
+
+
+def require_editor(user: User = Depends(require_user)) -> User:
+    if not user.can_edit:
+        raise AppError(403, "Read-only account", "Your account can look at items but not change them.")
     return user
 
 

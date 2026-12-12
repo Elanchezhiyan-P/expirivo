@@ -4,13 +4,26 @@
 {% set it = v.item %}
 <p class="crumb"><a href="/items">Items</a> <span aria-hidden="true">/</span> <span class="muted">{{ it.type|type_label }}</span></p>
 <div class="page-head">
-  <h1>{{ it.name }}</h1>
+  <h1>{{ it.name }}{% if it.archived %} <span class="badge badge-archived">Archived</span>{% endif %}</h1>
   <div class="actions">
-    {% if not read_only %}<a class="btn btn-primary" {{ m.modal_link("/items/" ~ it.id ~ "/renew") }}>Renew</a>{% endif %}
-    {% if not read_only %}<a class="btn" href="/items/{{ it.id }}/edit" hx-get="/items/{{ it.id }}/edit" hx-target="#modal-body" hx-swap="innerHTML">Edit</a>{% endif %}
-    {% if user.is_admin and not read_only %}<a class="btn btn-danger" href="/items/{{ it.id }}/delete" hx-get="/items/{{ it.id }}/delete" hx-target="#modal-body" hx-swap="innerHTML">Delete</a>{% endif %}
+    {% if user.can_edit and not read_only and not it.archived %}
+    <a class="btn btn-primary" {{ m.modal_link("/items/" ~ it.id ~ "/renew") }}>Renew</a>
+    <a class="btn" href="/items/{{ it.id }}/edit" hx-get="/items/{{ it.id }}/edit" hx-target="#modal-body" hx-swap="innerHTML">Edit</a>
+    <a class="btn" {{ m.modal_link("/items/new?copy=" ~ it.id) }}>Duplicate</a>
+    <form method="post" action="/items/{{ it.id }}/archive" class="inline" data-confirm="Archive this item? Alerts stop until you restore it."><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="btn">Archive</button></form>
+    {% endif %}
   </div>
 </div>
+{% if it.archived %}
+<div class="alert alert-info" role="note"><span class="alert-icon" aria-hidden="true"></span>
+  <div>This item is archived, so no alerts are sent for it.
+    {% if user.can_edit and not read_only %}
+    <form method="post" action="/items/{{ it.id }}/restore" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="btn btn-primary">Restore</button></form>
+    {% if user.is_admin %}<a class="btn btn-danger" href="/items/{{ it.id }}/delete" hx-get="/items/{{ it.id }}/delete" hx-target="#modal-body" hx-swap="innerHTML">Delete permanently</a>{% endif %}
+    {% endif %}
+  </div>
+</div>
+{% endif %}
 <section class="countdown countdown-{{ v.status }}" aria-label="Time left">
   <div class="cd-main">
     <span class="cd-num num">{% if v.days < 0 %}{{ v.days_abs }}{% else %}{{ v.days }}{% endif %}</span>
@@ -22,13 +35,13 @@
     <p class="legend muted">Marks show the alert points. This item alerts at {{ thresholds|thr }} days, then once more after it expires.</p>
   </div>
 </section>
-{% if snoozed %}
+{% if it.archived %}{% elif snoozed %}
 <div class="alert alert-info" role="note"><span class="alert-icon" aria-hidden="true"></span>
   <div>Alerts are snoozed until <strong>{{ it.snoozed_until|fmt_date }}</strong>.
     <form method="post" action="/items/{{ it.id }}/unsnooze" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="btn btn-ghost">Remove snooze</button></form>
   </div>
 </div>
-{% elif v.status != "healthy" %}
+{% elif v.status != "healthy" and user.can_edit %}
 <form method="post" action="/items/{{ it.id }}/snooze" class="snooze">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
   <label for="sn-days" class="visually-hidden">Snooze alerts for</label>
@@ -45,7 +58,8 @@
 <h2 id="h-det">Details</h2>
 <dl class="meta">
   <dt>Type</dt><dd>{{ it.type|type_label }}</dd>
-  <dt>Owner</dt><dd>{% if it.owner %}{{ it.owner }}{% else %}-{% endif %}</dd>
+  <dt>Owner</dt><dd>{% if it.owner %}{{ it.owner }}{% else %}-{% endif %}{% if it.owner_email %} <span class="muted">&middot; {{ it.owner_email }}</span>{% endif %}</dd>
+  <dt>Renewal cost</dt><dd>{% if it.cost_text %}{{ it.cost_text }}{% else %}-{% endif %}</dd>
   <dt>Tags</dt><dd>{% for t in it.tags %}<span class="tag">{{ t }}</span> {% else %}-{% endfor %}</dd>
   <dt>Expiry date</dt><dd>{{ it.expiry_date|iso_date }}</dd>
   <dt>Source</dt><dd>{{ it.source }}</dd>
@@ -69,7 +83,7 @@
 <h2 id="h-al">Alert history</h2>
 {% if alerts %}
 <ul class="timeline">
-  {% for a in alerts %}<li><span class="tl-dot {{ 'tl-ok' if a.status == 'sent' else 'tl-bad' }}" aria-hidden="true"></span><div><strong>{{ a.threshold|thr_label }} alert via {{ a.channel.name }}</strong><span class="sub">{{ a.sent_at|fmt_time }} &middot; for {{ a.expiry_date|iso_date }} &middot; {% if a.status == "sent" %}Sent{% else %}Failed (attempt {{ a.attempts }}){% if a.error %}: {{ a.error }}{% endif %}{% endif %}</span></div></li>{% endfor %}
+  {% for a in alerts %}<li><span class="tl-dot {{ 'tl-ok' if a.status == 'sent' else 'tl-bad' }}" aria-hidden="true"></span><div><strong>{{ a.threshold|thr_label }} alert via {{ a.channel.name }}{% if a.recipient %} to {{ a.recipient }}{% endif %}</strong><span class="sub">{{ a.sent_at|fmt_time }} &middot; for {{ a.expiry_date|iso_date }} &middot; {% if a.status == "sent" %}Sent{% else %}Failed (attempt {{ a.attempts }}){% if a.error %}: {{ a.error }}{% endif %}{% endif %}</span></div></li>{% endfor %}
 </ul>
 {% else %}
 <p class="muted">No alerts have been sent for this item yet.</p>

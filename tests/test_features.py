@@ -485,6 +485,10 @@ def test_bulk_snooze_owner_and_delete(b):
         assert repo.get_item(db, one).snoozed_until is None
     b.post("/items/bulk", {"ids": [one, two], "action": "owner", "owner": "  Platform   team "})
     assert _owner_of(b, one) == "Platform team" and _owner_of(b, two) == "Platform team"
+    b.post("/items/bulk", {"ids": [one], "action": "delete"})  # active items are not deleted directly
+    with b.factory() as db:
+        assert repo.get_item(db, one) is not None
+    b.post("/items/bulk", {"ids": [one], "action": "archive"})
     r = b.post("/items/bulk", {"ids": [one], "action": "delete"})
     assert r.headers["location"].endswith("ok=bulkdeleted")
     with b.factory() as db:
@@ -519,7 +523,7 @@ def test_items_page_has_bulk_controls(b):
     make_item(b, name="selectable")
     page = b.get("/items").text
     assert 'id="bulk-form"' in page and "data-bulk-all" in page and 'name="ids"' in page and 'id="bulkbar"' in page
-    assert 'value="delete"' in page
+    assert 'value="archive"' in page
 
 
 def test_expiry_summary_counts(b):

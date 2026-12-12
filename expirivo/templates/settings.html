@@ -13,7 +13,7 @@
   <section class="card setting-card" aria-labelledby="h-thr">
     <h2 id="h-thr">Default thresholds</h2>
     <p class="desc">How many days before an item expires you want to be alerted. Each item can override this.</p>
-    <form method="post" action="/settings/thresholds">
+    <form method="post" action="/settings/thresholds" data-save-on-change>
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
       <div class="field{{ ' has-error' if thresholds_error }}">
         <label for="thr">Days before expiry</label>
@@ -28,7 +28,7 @@
   <section class="card setting-card" aria-labelledby="h-dg">
     <h2 id="h-dg">Weekly digest</h2>
     <p class="desc">One message per channel listing everything that is expired or expires within 30 days.</p>
-    <form method="post" action="/settings/digest">
+    <form method="post" action="/settings/digest" data-save-on-change>
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
       <div class="switch-row">
         <label class="switch" for="dg-on"><input id="dg-on" type="checkbox" name="enabled"{{ " checked" if digest_enabled }} role="switch"><span class="switch-track" aria-hidden="true"></span><span class="switch-text">Send a weekly summary</span></label>
@@ -38,6 +38,17 @@
         <select id="dg-day" name="day">{% for d in weekdays %}<option value="{{ loop.index0 }}"{{ " selected" if loop.index0 == digest_day }}>{{ d }}</option>{% endfor %}</select>
       </div>
       <div class="card-foot"><button type="submit" class="btn btn-primary">Save digest</button></div>
+    </form>
+  </section>
+  <section class="card setting-card" aria-labelledby="h-own">
+    <h2 id="h-own">Email item owners</h2>
+    <p class="desc">When an item has an owner email, also send its alerts straight to that person through your first email channel. Each alert is sent once.</p>
+    <form method="post" action="/settings/owner-emails" data-save-on-change>
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <div class="switch-row">
+        <label class="switch" for="own-on"><input id="own-on" type="checkbox" name="enabled"{{ " checked" if owner_emails }} role="switch"><span class="switch-track" aria-hidden="true"></span><span class="switch-text">Email owners directly</span></label>
+      </div>
+      <div class="card-foot"><button type="submit" class="btn btn-primary">Save</button></div>
     </form>
   </section>
 </div>

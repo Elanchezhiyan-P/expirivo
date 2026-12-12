@@ -22,7 +22,7 @@ CI runs ruff and pytest. Set `EXPIRIVO_TEST_DATABASE_URL` to a disposable Postgr
 
 ## Commits
 
-Use [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`. Keep commits small and focused. Do not add `Co-Authored-By` or other AI attribution trailers.
+Use [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`. Keep commits small and focused. Do not add `Co-Authored-By` or other AI attribution trailers. The full Git workflow, including what must never be committed, is in [docs/git.md](docs/git.md).
 
 ## Reference projects
 

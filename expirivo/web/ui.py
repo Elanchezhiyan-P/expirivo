@@ -13,11 +13,17 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from .. import constants as c
-from .. import notify, repo
+from .. import notify, repo, secretbox
 from ..engine import STATUSES, Status, effective_thresholds
 from ..models import User
 from ..repo import ConflictError, ListFilter
-from ..scheduler import SETTING_DEFAULT_THRESHOLDS, SETTING_DIGEST_DAY, SETTING_DIGEST_ENABLED, default_thresholds
+from ..scheduler import (
+    SETTING_DEFAULT_THRESHOLDS,
+    SETTING_DIGEST_DAY,
+    SETTING_DIGEST_ENABLED,
+    SETTING_OWNER_EMAILS,
+    default_thresholds,
+)
 from ..security import hash_token, new_token
 from ..sources.rdap import validate_domain
 from ..sources.tlsprobe import validate_target
@@ -35,6 +41,7 @@ from .core import (
     redirect,
     render,
     require_admin,
+    require_editor,
     require_user,
     set_session_cookie,
 )
@@ -108,13 +115,37 @@ def setup_submit(
     form.errors = validate_account(form.username, form.email, password, confirm, True)
     if form.errors:
         return render(request, "setup.html", "Set up Expirivo", status=422, form=form)
+    st = request.app.state
+    new_key = ""
+    if not st.box.ready:
+        # First run without a configured key: create one now, outside the database.
+        path = secretbox.key_path(st.cfg.master_key_file)
+        new_key = secretbox.generate_key()
+        try:
+            secretbox.write_key_file(path, new_key)
+        except OSError as e:
+            log.error("cannot write master key file %s: %s", path, e)
+            form.errors = {
+                "username": f"Cannot create the master key file at {path} ({e.strerror or e}). "
+                "Make that location writable, or set EXPIRIVO_MASTER_KEY or EXPIRIVO_MASTER_KEY_FILE."
+            }
+            return render(request, "setup.html", "Set up Expirivo", status=500, form=form)
+        st.box.install(secretbox.decode_key(new_key))
     try:
-        repo.create_first_admin(db, form.username, form.email, request.app.state.hasher.hash(password))
+        repo.create_first_admin(db, form.username, form.email, st.hasher.hash(password))
         db.commit()
     except ConflictError as e:
         db.rollback()
         raise AppError(403, "Setup already completed", "An administrator account already exists.") from e
-    request.app.state.gate.done = True
+    st.gate.done = True
+    if new_key:
+        return render(
+            request,
+            "setup_key.html",
+            "Save your master key",
+            master_key=new_key,
+            key_path=str(secretbox.key_path(st.cfg.master_key_file).resolve()),
+        )
     return redirect(request, "/login")
 
 
@@ -364,6 +395,8 @@ def dashboard(request: Request, db: Session = Depends(get_db), user: User = Depe
         by_type=by_type,
         earlier=summary["earlier"],
         later=summary["later"],
+        spend_year=summary["spend_year"],
+        spend_90=summary["spend_90"],
     )
 
 
@@ -379,6 +412,9 @@ def _item_form_fields(
     notes: str = Form(""),
     renewal_link: str = Form(""),
     thresholds: str = Form(""),
+    owner_email: str = Form(""),
+    cost: str = Form(""),
+    currency: str = Form(""),
 ) -> ItemForm:
     return ItemForm(
         name=name,
@@ -389,10 +425,13 @@ def _item_form_fields(
         notes=notes,
         renewal_link=renewal_link,
         thresholds=thresholds,
+        owner_email=owner_email,
+        cost=cost,
+        currency=currency,
     )
 
 
-def parse_filter(request: Request, t: date) -> ListFilter:
+def parse_filter(request: Request, t: date, user: User | None = None) -> ListFilter:
     """The list filter described by the query string (also used by the CSV export)."""
     q = request.query_params
     f = ListFilter(
@@ -407,6 +446,9 @@ def parse_filter(request: Request, t: date) -> ListFilter:
     if not c.valid_type(f.type):
         f.type = ""
     f.status = next((s for s in STATUSES if s.value == q.get("status")), None)
+    f.archived = q.get("archived") == "1"
+    if q.get("mine") == "1" and user is not None:
+        f.mine_names = [n for n in (user.username.lower(), user.email.lower()) if n]
     if f.sort not in repo.SORTS:
         f.sort = "expiry"
     try:
@@ -416,18 +458,26 @@ def parse_filter(request: Request, t: date) -> ListFilter:
     return f
 
 
+def _fill_owner_email(db: Session, form: ItemForm) -> None:
+    """If the owner is the username of someone with an email address and none was typed, use theirs."""
+    if form.owner.strip() and not form.owner_email.strip():
+        match = repo.get_user_by_username(db, form.owner.strip())
+        if match is not None and match.email:
+            form.owner_email = match.email
+
+
 @router.get("/items")
 def item_list(request: Request, db: Session = Depends(get_db), user: User = Depends(require_user)):
     q = request.query_params
     t = today(request)
-    f = parse_filter(request, t)
+    f = parse_filter(request, t, user)
     items, total = repo.list_items(db, f)
     pages = max((total + PAGE_SIZE - 1) // PAGE_SIZE, 1)
     if f.page > pages:  # out of range: show the last page
         f.page = pages
         items, total = repo.list_items(db, f)
     owners, tag_list = repo.facets(db)
-    base = {k: q[k] for k in ("q", "type", "tag", "owner", "status") if q.get(k)}
+    base = {k: q[k] for k in ("q", "type", "tag", "owner", "status", "mine", "archived") if q.get(k)}
     base["sort"] = f.sort
 
     def url(page: int) -> str:
@@ -456,7 +506,9 @@ def item_list(request: Request, db: Session = Depends(get_db), user: User = Depe
         "prev_url": url(f.page - 1) if f.page > 1 else "",
         "next_url": url(f.page + 1) if f.page < pages else "",
         "statuses": STATUSES,
-        "filtered": bool(f.q or f.type or f.tag or f.owner or f.status),
+        "filtered": bool(f.q or f.type or f.tag or f.owner or f.status or f.mine_names or f.archived),
+        "archived_view": f.archived,
+        "mine": bool(f.mine_names),
         "sort_links": sort_links,
         "filter_query": filter_query,
         "saved_filters": repo.list_saved_filters(db, user.id),
@@ -468,21 +520,34 @@ def item_list(request: Request, db: Session = Depends(get_db), user: User = Depe
     return render(request, "items.html", "Items", "items", **ctx)
 
 
+def _form_ctx(db: Session) -> dict:
+    """Suggestions for the item form: existing tags, and owner names (people first, then owners already in use)."""
+    owners, tags = repo.facets(db)
+    people = [u.username for u in repo.list_users(db) if not u.disabled]
+    options = sorted({*people, *owners}, key=str.lower)
+    return {"all_tags": tags, "owner_options": options}
+
+
 def _form_response(
-    request: Request, form: ItemForm, title: str, status: int = 200, all_tags: list[str] | None = None
+    request: Request, form: ItemForm, title: str, status: int = 200, ctx: dict | None = None
 ) -> HTMLResponse:
+    ctx = ctx or {}
     if is_htmx(request):
-        return fragment(request, "_item_form.html", status=status, form=form, all_tags=all_tags or [])
-    return render(request, "item_form.html", title, "items", status=status, form=form, all_tags=all_tags or [])
+        return fragment(request, "_item_form.html", status=status, form=form, **ctx)
+    return render(request, "item_form.html", title, "items", status=status, form=form, **ctx)
 
 
 @router.get("/items/new")
-def item_new(request: Request, db: Session = Depends(get_db), user: User = Depends(require_user)):
+def item_new(request: Request, db: Session = Depends(get_db), user: User = Depends(require_editor)):
     form = ItemForm()
-    tags = repo.facets(db)[1]
+    src = request.query_params.get("copy", "")
+    if src.isdigit() and (original := repo.get_item(db, int(src))) is not None:
+        form = ItemForm.from_item(original)  # a duplicate: same fields, saved as a new item
+        form.id, form.editing, form.name = 0, False, f"{original.name} (copy)"[:200]
+    ctx = _form_ctx(db)
     if is_htmx(request):
-        return fragment(request, "_item_form_modal.html", form=form, all_tags=tags)
-    return render(request, "item_form.html", "New item", "items", form=form, all_tags=tags)
+        return fragment(request, "_item_form_modal.html", form=form, **ctx)
+    return render(request, "item_form.html", "New item", "items", form=form, **ctx)
 
 
 @router.post("/items", dependencies=protected)
@@ -490,11 +555,12 @@ def item_create(
     request: Request,
     form: ItemForm = Depends(_item_form_fields),
     db: Session = Depends(get_db),
-    user: User = Depends(require_user),
+    user: User = Depends(require_editor),
 ):
+    _fill_owner_email(db, form)
     data = form.validate()
     if data is None:
-        return _form_response(request, form, "New item", 422, repo.facets(db)[1])
+        return _form_response(request, form, "New item", 422, _form_ctx(db))
     item = repo.create_item(db, data, c.SOURCE_UI)
     audit(db, user, "item.create", item.name)
     db.commit()
@@ -534,14 +600,14 @@ def item_detail(item_id: int, request: Request, db: Session = Depends(get_db), u
 
 
 @router.get("/items/{item_id}/edit")
-def item_edit(item_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_user)):
+def item_edit(item_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_editor)):
     item = _load_item(db, item_id)
     _require_ui_item(item, "edited")
     form = ItemForm.from_item(item)
-    tags = repo.facets(db)[1]
+    ctx = _form_ctx(db)
     if is_htmx(request):
-        return fragment(request, "_item_form_modal.html", form=form, all_tags=tags)
-    return render(request, "item_form.html", f"Edit {item.name}", "items", form=form, all_tags=tags)
+        return fragment(request, "_item_form_modal.html", form=form, **ctx)
+    return render(request, "item_form.html", f"Edit {item.name}", "items", form=form, **ctx)
 
 
 @router.post("/items/{item_id}", dependencies=protected)
@@ -550,18 +616,39 @@ def item_update(
     request: Request,
     form: ItemForm = Depends(_item_form_fields),
     db: Session = Depends(get_db),
-    user: User = Depends(require_user),
+    user: User = Depends(require_editor),
 ):
     item = _load_item(db, item_id)
     _require_ui_item(item, "edited")
     form.id, form.editing = item.id, True
+    _fill_owner_email(db, form)
     data = form.validate()
     if data is None:
-        return _form_response(request, form, f"Edit {item.name}", 422, repo.facets(db)[1])
+        return _form_response(request, form, f"Edit {item.name}", 422, _form_ctx(db))
     repo.update_item(db, item, data)
     audit(db, user, "item.update", item.name)
     db.commit()
     return redirect(request, f"/items/{item.id}?ok=saved")
+
+
+@router.post("/items/{item_id}/archive", dependencies=protected)
+def item_archive(item_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_editor)):
+    item = _load_item(db, item_id)
+    _require_ui_item(item, "archived")
+    repo.set_archived(db, item, True)
+    audit(db, user, "item.archive", item.name)
+    db.commit()
+    return redirect(request, "/items?ok=archived")
+
+
+@router.post("/items/{item_id}/restore", dependencies=protected)
+def item_restore(item_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_editor)):
+    item = _load_item(db, item_id)
+    _require_ui_item(item, "restored")
+    repo.set_archived(db, item, False)
+    audit(db, user, "item.restore", item.name)
+    db.commit()
+    return redirect(request, f"/items/{item.id}?ok=restored")
 
 
 @router.get("/items/{item_id}/delete")
@@ -600,6 +687,7 @@ def _settings_page(request: Request, db: Session, status: int = 200, thresholds:
         thresholds=thresholds,
         thresholds_error=error,
         channels=repo.list_channels(db),
+        owner_emails=repo.get_setting(db, SETTING_OWNER_EMAILS, "1") != "0",
         digest_enabled=repo.get_setting(db, SETTING_DIGEST_ENABLED) == "1",
         digest_day=int(repo.get_setting(db, SETTING_DIGEST_DAY, "0") or 0),
         weekdays=["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
@@ -901,7 +989,7 @@ def user_create(
 ):
     form = AccountForm(username=username.strip(), email=email.strip())
     form.errors = validate_account(form.username, form.email, password, confirm, True)
-    if role not in (c.ROLE_ADMIN, c.ROLE_USER):
+    if role not in c.ROLES:
         form.errors["role"] = "Choose a role."
     if form.errors:
         return _users_page(request, db, 422, form)
@@ -936,7 +1024,7 @@ def user_role(
     user: User = Depends(require_admin),
 ):
     u = _target_user(db, user_id)
-    if role not in (c.ROLE_ADMIN, c.ROLE_USER):
+    if role not in c.ROLES:
         raise AppError(400, "Bad request", "Unknown role.")
     if role != u.role and u.role == c.ROLE_ADMIN and _last_admin(db, u):
         return _users_page(request, db, 409, row_error="At least one active administrator is required.")

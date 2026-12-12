@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from . import secretbox
+from . import repo, secretbox
 from .config import Config
 from .db import make_engine, make_session_factory, migrate
 from .scheduler import Scheduler
@@ -58,14 +58,29 @@ def build_sources(cfg: Config, factory: sessionmaker[Session]) -> list[Source]:
     return sources
 
 
-def build(cfg: Config, *, force_sources: bool = False) -> Runtime:
-    """Open the database, apply migrations and assemble the scheduler. Refuses to start without a master key."""
+def build(cfg: Config, *, force_sources: bool = False, allow_pending_key: bool = False) -> Runtime:
+    """Open the database, apply migrations and assemble the scheduler.
+
+    Refuses to start without a master key, except on a first run (no users yet) when
+    ``allow_pending_key`` is set: the first-run setup page then creates the key.
+    """
     if not cfg.database_url:
         raise ValueError("no database: set EXPIRIVO_DATABASE_URL (for example postgresql://user:pass@host/db)")
-    box = Box(secretbox.load_key(cfg.master_key, cfg.master_key_file))
+    key = secretbox.find_key(cfg.master_key, cfg.master_key_file)
+    if key is None and not allow_pending_key:
+        secretbox.load_key(cfg.master_key, cfg.master_key_file)  # raises the "no master key" message
+    box = Box(key, reload=lambda: secretbox.find_key(cfg.master_key, cfg.master_key_file))
     engine = make_engine(cfg.database_url)
     migrate(engine)
     factory = make_session_factory(engine)
+    if not box.ready:
+        with factory() as db:
+            if repo.count_users(db) > 0:
+                raise secretbox.SecretError(
+                    f"master key not found at {secretbox.key_path(cfg.master_key_file)} but this installation "
+                    "already has users, so saved secrets cannot be decrypted. Restore the key, or set "
+                    "EXPIRIVO_MASTER_KEY or EXPIRIVO_MASTER_KEY_FILE."
+                )
     scheduler = Scheduler(
         factory,
         box,

@@ -19,6 +19,21 @@
 
   function modal() { return document.getElementById("modal"); }
 
+  // Replaces window.confirm: stops the submit and asks in a dialog; OK submits the form again.
+  var pending = null;
+
+  function askConfirm(ev, msg) {
+    var form = ev.target;
+    if (form.__confirmed) { form.__confirmed = false; return; }
+    var dlg = document.getElementById("confirm");
+    if (!dlg || !dlg.showModal) { return; }
+    ev.preventDefault();
+    pending = { form: form, submitter: ev.submitter || null };
+    document.getElementById("confirm-msg").textContent = msg;
+    dlg.showModal();
+    document.getElementById("confirm-cancel").focus();
+  }
+
   function clearModal() {
     var body = document.getElementById("modal-body");
     if (body) { body.innerHTML = ""; }
@@ -44,11 +59,77 @@
       });
     }
 
-    // Confirmation prompt for low-risk destructive forms (channel delete).
+    // Forms marked data-save-on-change keep their submit button disabled until a value differs
+    // from what the page loaded with (changing it back disables it again).
+    function formState(form) {
+      var parts = [];
+      Array.prototype.forEach.call(form.elements, function (el) {
+        if (!el.name || el.name === "csrf_token" || el.disabled) { return; }
+        if (el.type === "checkbox" || el.type === "radio") { parts.push(el.name + "=" + el.checked); }
+        else { parts.push(el.name + "=" + el.value); }
+      });
+      return parts.join("&");
+    }
+    document.querySelectorAll("form[data-save-on-change]").forEach(function (form) {
+      var save = form.querySelector("button[type=submit]");
+      if (!save) { return; }
+      var initial = formState(form);
+      function sync() { save.disabled = formState(form) === initial; }
+      form.addEventListener("input", sync);
+      form.addEventListener("change", sync);
+      form.addEventListener("reset", function () { setTimeout(sync, 0); });
+      sync();
+    });
+
+    // The greeting follows the visitor's own clock; the server's text is the fallback.
+    var hr = new Date().getHours();
+    var hello = hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
+    document.querySelectorAll("[data-greeting]").forEach(function (el) { el.textContent = hello; });
+
+    // Download buttons: save text already on the page (secrets shown once) as a local file.
+    document.addEventListener("click", function (ev) {
+      var btn = ev.target.closest && ev.target.closest("[data-download]");
+      if (!btn) { return; }
+      var lines = [];
+      var head = btn.getAttribute("data-download-header");
+      if (head) { lines.push(head, ""); }
+      document.querySelectorAll(btn.getAttribute("data-download-target")).forEach(function (el) {
+        lines.push(("value" in el && el.value) ? el.value : el.textContent.trim());
+      });
+      var url = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/plain" }));
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = btn.getAttribute("data-download");
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    });
+
+    // Confirmation for forms marked data-confirm, shown in the app's own dialog.
     document.addEventListener("submit", function (ev) {
       var msg = ev.target && ev.target.getAttribute && ev.target.getAttribute("data-confirm");
-      if (msg && !window.confirm(msg)) { ev.preventDefault(); }
+      if (msg) { askConfirm(ev, msg); }
     });
+    var cdlg = document.getElementById("confirm");
+    if (cdlg) {
+      document.getElementById("confirm-cancel").addEventListener("click", function () { cdlg.close(); });
+      cdlg.addEventListener("click", function (ev) { if (ev.target === cdlg) { cdlg.close(); } });
+      document.getElementById("confirm-ok").addEventListener("click", function () {
+        var form = pending && pending.form, submitter = pending && pending.submitter;
+        cdlg.close("ok");
+        if (form) {
+          form.__confirmed = true;
+          if (form.requestSubmit) { form.requestSubmit(submitter || undefined); } else { form.submit(); }
+        }
+      });
+      cdlg.addEventListener("close", function () {
+        var back = pending && (pending.submitter || pending.form.querySelector("button"));
+        if (cdlg.returnValue !== "ok" && back) { back.focus(); }
+        cdlg.returnValue = "";
+        pending = null;
+      });
+    }
 
     var d = modal();
     if (d) {
@@ -334,7 +415,7 @@
     if (!form || form.id !== "bulk-form") { return; }
     var act = document.getElementById("bulk-action");
     var n = document.getElementById("bulk-n").textContent;
-    if (act && act.value === "delete" && !window.confirm("Delete " + n + " selected item(s)? This cannot be undone.")) { ev.preventDefault(); }
+    if (act && act.value === "delete") { askConfirm(ev, "Delete " + n + " selected item(s)? This cannot be undone."); }
   });
 
   // ---- account menu: avatar button opens a small menu above it ----
@@ -371,6 +452,19 @@
     });
   }
 
+  // ---- show or hide a password field ----
+  document.addEventListener("click", function (ev) {
+    var t = ev.target;
+    if (!t || !t.getAttribute || !t.getAttribute("data-toggle-password")) { return; }
+    var input = document.querySelector(t.getAttribute("data-toggle-password"));
+    if (!input) { return; }
+    var show = input.type === "password";
+    input.type = show ? "text" : "password";
+    t.textContent = show ? "Hide" : "Show";
+    t.setAttribute("aria-pressed", show ? "true" : "false");
+    t.setAttribute("aria-label", show ? "Hide password" : "Show password");
+  });
+
   // ---- appearance: choose a skin (kept in this browser) ----
   var skin = document.getElementById("skin-select");
   if (skin) {
@@ -381,6 +475,27 @@
       try { if (sunrise) { localStorage.setItem("expirivo-skin", "sunrise"); } else { localStorage.removeItem("expirivo-skin"); } } catch (e) {}
     });
   }
+
+  // ---- appearance: colour mode, accent, text size and spacing (kept in this browser) ----
+  var root = document.documentElement;
+  var mode = document.getElementById("mode-select");
+  if (mode) {
+    mode.value = root.getAttribute("data-theme") || "system";
+    mode.addEventListener("change", function () {
+      if (mode.value === "system") { root.removeAttribute("data-theme"); } else { root.setAttribute("data-theme", mode.value); }
+      try { if (mode.value === "system") { localStorage.removeItem("expirivo-theme"); } else { localStorage.setItem("expirivo-theme", mode.value); } } catch (e) {}
+      var tb = document.getElementById("theme-toggle");
+      if (tb) { syncToggle(tb); }
+    });
+  }
+  document.querySelectorAll("select[data-pref]").forEach(function (sel) {
+    var name = sel.getAttribute("data-pref");
+    sel.value = root.getAttribute("data-" + name) || "";
+    sel.addEventListener("change", function () {
+      if (sel.value) { root.setAttribute("data-" + name, sel.value); } else { root.removeAttribute("data-" + name); }
+      try { if (sel.value) { localStorage.setItem("expirivo-" + name, sel.value); } else { localStorage.removeItem("expirivo-" + name); } } catch (e) {}
+    });
+  });
 
   // ---- phone layout: filters fold away until asked for ----
   document.addEventListener("click", function (ev) {

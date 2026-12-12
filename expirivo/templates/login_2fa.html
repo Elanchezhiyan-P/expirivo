@@ -1,18 +1,23 @@
 {% extends "layout.html" %}
 {% block content %}
 {% import "_macros.html" as m %}
-<section class="card narrow">
-  <h1>Two-factor sign-in</h1>
-  <p class="muted">Enter the 6-digit code from your authenticator app, or one of your recovery codes.</p>
-  {% if error %}<div class="alert alert-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>{{ error }}</div>{% endif %}
-  <form method="post" action="/login/2fa">
-    <input type="hidden" name="csrf_token" value="{{ csrf }}">
-    <div class="field">
-      <label for="tf-code">Code</label>
-      <input id="tf-code" name="code" required autocomplete="one-time-code" inputmode="text" autofocus>
+<div class="auth">
+  {% include "_auth_brand.html" %}
+  <section class="auth-main" aria-labelledby="auth-title">
+    <div class="auth-card">
+      <h1 id="auth-title">Two-factor sign-in</h1>
+      <p class="auth-sub">Enter the 6-digit code from your authenticator app, or one of your recovery codes.</p>
+      {% if error %}<div class="alert alert-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>{{ error }}</div>{% endif %}
+      <form method="post" action="/login/2fa">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <div class="field">
+          <label for="tf-code">Code</label>
+          <input id="tf-code" name="code" required autocomplete="one-time-code" inputmode="text" autofocus>
+        </div>
+        <button type="submit" class="btn btn-primary btn-lg">Verify</button>
+      </form>
+      <p class="hint auth-back"><a href="/login">Back to sign in</a></p>
     </div>
-    <button type="submit" class="btn btn-primary">Verify</button>
-  </form>
-  <p class="hint"><a href="/login">Back to sign in</a></p>
-</section>
+  </section>
+</div>
 {% endblock %}

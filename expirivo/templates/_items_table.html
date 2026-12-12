@@ -7,9 +7,9 @@
       <h2>No items match these filters</h2>
       <p>Remove a filter or <a href="/items">clear them all</a> to see everything.</p>
     {% else %}
-      <h2>Nothing is being tracked yet</h2>
-      <p>Add the first certificate, domain, key or licence you want to hear about before it expires.</p>
-      <p><a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add an item</a></p>
+      <h2>{% if archived_view %}The archive is empty{% else %}Nothing is being tracked yet{% endif %}</h2>
+      <p>{% if archived_view %}Archived items wait here until you restore or delete them.{% else %}Add the first certificate, domain, key or licence you want to hear about before it expires.{% endif %}</p>
+      {% if user.can_edit and not archived_view %}<p><a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add an item</a></p>{% endif %}
     {% endif %}
   </div>
 {% else %}
@@ -21,7 +21,7 @@
   <table class="stack">
     <caption class="visually-hidden">Tracked items, in the chosen order</caption>
     <thead><tr>
-      <th scope="col" class="cell-select"><input type="checkbox" data-bulk-all aria-label="Select all items on this page"></th>
+      {% if user.can_edit %}<th scope="col" class="cell-select"><input type="checkbox" data-bulk-all aria-label="Select all items on this page"></th>{% endif %}
       {% for key in ("name", "owner", "expiry") %}{% set sl = sort_links[key] %}
       <th scope="col" aria-sort="{{ 'ascending' if sort == key else 'descending' if sort == '-' ~ key else 'none' }}"><a class="sort-link" href="{{ sl.url }}" hx-get="{{ sl.url }}" hx-target="#items-table" hx-swap="outerHTML" hx-push-url="true">{{ sl.label }}{{ sl.arrow }}</a></th>
       {% endfor %}
@@ -29,23 +29,30 @@
       <th scope="col"><span class="visually-hidden">Actions</span></th>
     </tr></thead>
     <tbody>
-    {% for v in items %}{{ m.item_row(v, true, true) }}{% endfor %}
+    {% for v in items %}{{ m.item_row(v, true, user.can_edit, user.can_edit) }}{% endfor %}
     </tbody>
   </table>
   </div>
+  {% if user.can_edit %}
   <div class="bulkbar" id="bulkbar" hidden role="region" aria-label="Actions for selected items">
     <strong class="bulk-count"><span id="bulk-n">0</span> selected</strong>
     <select name="action" id="bulk-action" aria-label="Action">
+      {% if archived_view %}
+      <option value="restore">Restore</option>
+      {% if user.is_admin %}<option value="delete">Delete permanently</option>{% endif %}
+      {% else %}
       <option value="snooze7">Snooze 7 days</option>
       <option value="snooze30">Snooze 30 days</option>
       <option value="unsnooze">Remove snooze</option>
       <option value="owner">Set owner</option>
-      {% if user.is_admin %}<option value="delete">Delete</option>{% endif %}
+      <option value="archive">Archive</option>
+      {% endif %}
     </select>
     <input name="owner" id="bulk-owner" placeholder="Owner or team" maxlength="120" aria-label="New owner" hidden>
     <button type="submit" class="btn btn-primary" id="bulk-go">Apply</button>
     <button type="button" class="btn" id="bulk-clear">Clear</button>
   </div>
+  {% endif %}
   </form>
   <nav class="pager" aria-label="Pagination">
     {% if prev_url %}<a class="btn" href="{{ prev_url }}" hx-get="{{ prev_url }}" hx-target="#items-table" hx-swap="outerHTML" hx-push-url="true">Previous</a>{% else %}<span class="btn btn-disabled" aria-disabled="true">Previous</span>{% endif %}

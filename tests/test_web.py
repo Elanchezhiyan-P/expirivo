@@ -51,6 +51,41 @@ def test_setup_gate_and_single_admin(b):
     assert again.status_code == 403
 
 
+def test_setup_creates_master_key_when_missing(factory, tmp_path):
+    from expirivo import secretbox
+    from expirivo.config import Config
+
+    key_file = tmp_path / "keys" / "master.key"
+    cfg = Config(database_url="x", master_key_file=str(key_file))
+    br = Browser(factory, cfg=cfg)
+    br.box = secretbox.Box(None, reload=lambda: secretbox.find_key("", str(key_file)))
+    br.app.state.box = br.box
+    assert not br.box.ready
+    br.get("/setup")
+    r = br.post("/setup", {"username": "admin", "email": "", "password": PASSWORD, "confirm": PASSWORD})
+    assert r.status_code == 200 and "Save your master key" in r.text
+    saved = key_file.read_text(encoding="utf-8").strip()
+    assert saved in r.text
+    assert br.box.ready and br.box.open(br.box.seal("x")) == "x"
+    assert secretbox.decode_key(saved) == secretbox.find_key("", str(key_file))
+    assert br.post("/login", {"username": "admin", "password": PASSWORD}).status_code == 303
+
+
+def test_setup_reports_unwritable_key_location(factory, tmp_path):
+    from expirivo import secretbox
+    from expirivo.config import Config
+
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    cfg = Config(database_url="x", master_key_file=str(blocker / "master.key"))
+    br = Browser(factory, cfg=cfg)
+    br.app.state.box = secretbox.Box(None)
+    br.get("/setup")
+    r = br.post("/setup", {"username": "admin", "email": "", "password": PASSWORD, "confirm": PASSWORD})
+    assert r.status_code == 500 and "Cannot create the master key file" in r.text
+    assert br.get("/setup").status_code == 200  # no admin was created
+
+
 def test_login_logout_and_rate_limit(b):
     b.setup_and_login()
     assert b.get("/").status_code == 200

@@ -193,6 +193,10 @@ class ItemData:
     renewal_link: str = ""
     thresholds: list[int] = field(default_factory=list)
     external_id: str = ""
+    # None means "leave as it is": sources and the API do not know these fields
+    owner_email: str | None = None
+    cost_minor: int | None = None
+    currency: str | None = None
 
 
 def normalize_tags(tags: list[str]) -> list[str]:
@@ -203,6 +207,12 @@ def _apply(item: Item, d: ItemData) -> None:
     item.name, item.type, item.owner = d.name, d.type, d.owner
     item.expiry_date, item.notes, item.renewal_link = d.expiry_date, d.notes, d.renewal_link
     item.thresholds = c.format_thresholds(d.thresholds)
+    if d.owner_email is not None:
+        item.owner_email = d.owner_email
+    if d.cost_minor is not None:
+        item.cost_minor = d.cost_minor
+    if d.currency is not None:
+        item.currency = d.currency
     item.updated_at = _now()
     wanted = normalize_tags(d.tags)
     item.tag_rows = [t for t in item.tag_rows if t.tag in wanted]
@@ -247,7 +257,14 @@ def get_item_by_external(db: Session, source: str, external_id: str) -> Item | N
 
 
 def all_items(db: Session) -> list[Item]:
-    return list(db.scalars(select(Item).order_by(Item.expiry_date, Item.id)))
+    """Every active (not archived) item, soonest first."""
+    return list(db.scalars(select(Item).where(Item.archived_at.is_(None)).order_by(Item.expiry_date, Item.id)))
+
+
+def set_archived(db: Session, item: Item, archived: bool) -> None:
+    item.archived_at = _now() if archived else None
+    item.updated_at = _now()
+    db.flush()
 
 
 @dataclass
@@ -257,6 +274,8 @@ class ListFilter:
     tag: str = ""
     owner: str = ""
     status: Status | None = None
+    archived: bool = False
+    mine_names: list[str] = field(default_factory=list)  # lower-cased owner names or emails of "my items"
     sort: str = "expiry"
     page: int = 1
     page_size: int = 25
@@ -268,7 +287,9 @@ def _escape_like(s: str) -> str:
 
 
 def _conditions(f: ListFilter) -> list:
-    conds = []
+    conds = [Item.archived_at.is_not(None) if f.archived else Item.archived_at.is_(None)]
+    if f.mine_names:
+        conds.append(or_(func.lower(Item.owner).in_(f.mine_names), func.lower(Item.owner_email).in_(f.mine_names)))
     if f.q.strip():
         like = f"%{_escape_like(f.q.strip().lower())}%"
         conds.append(
@@ -333,8 +354,18 @@ def expiry_summary(db: Session, today: date, months: int = 6) -> dict:
     buckets = [0] * months
     earlier = later = 0
     types: dict[str, int] = {}
-    for d, t in db.execute(select(Item.expiry_date, Item.type)).all():
+    spend_year: dict[str, int] = {}
+    spend_90: dict[str, int] = {}
+    year_end, d90 = today + timedelta(days=365), today + timedelta(days=90)
+    rows = db.execute(
+        select(Item.expiry_date, Item.type, Item.cost_minor, Item.currency).where(Item.archived_at.is_(None))
+    ).all()
+    for d, t, cost, cur in rows:
         types[t] = types.get(t, 0) + 1
+        if cost and today <= d <= year_end:
+            spend_year[cur] = spend_year.get(cur, 0) + cost
+            if d <= d90:
+                spend_90[cur] = spend_90.get(cur, 0) + cost
         idx = (d.year - today.year) * 12 + d.month - today.month
         if idx < 0:
             earlier += 1
@@ -351,6 +382,8 @@ def expiry_summary(db: Session, today: date, months: int = 6) -> dict:
         "months": list(zip(labels, buckets, strict=True)),
         "earlier": earlier,
         "later": later,
+        "spend_year": sorted(spend_year.items()),
+        "spend_90": sorted(spend_90.items()),
         "types": sorted(types.items(), key=lambda kv: (-kv[1], kv[0])),
     }
 
@@ -370,20 +403,28 @@ def facets(db: Session) -> tuple[list[str], list[str]]:
 # ------------------------------------------------------------------ alerts
 
 
-def alert_state(db: Session, item_id: int, threshold: int, expiry: date, channel_id: int) -> str:
+def alert_state(db: Session, item_id: int, threshold: int, expiry: date, channel_id: int, recipient: str = "") -> str:
     row = db.scalar(
         select(Alert).where(
             Alert.item_id == item_id,
             Alert.threshold == threshold,
             Alert.expiry_date == expiry,
             Alert.channel_id == channel_id,
+            Alert.recipient == recipient,
         )
     )
     return row.status if row else ""
 
 
 def record_alert(
-    db: Session, item_id: int, threshold: int, expiry: date, channel_id: int, status: str, error: str = ""
+    db: Session,
+    item_id: int,
+    threshold: int,
+    expiry: date,
+    channel_id: int,
+    status: str,
+    error: str = "",
+    recipient: str = "",
 ) -> None:
     """Store a delivery outcome. A failed row is overwritten by a retry; a sent row is never downgraded."""
     row = db.scalar(
@@ -392,6 +433,7 @@ def record_alert(
             Alert.threshold == threshold,
             Alert.expiry_date == expiry,
             Alert.channel_id == channel_id,
+            Alert.recipient == recipient,
         )
     )
     if row is None:
@@ -405,6 +447,7 @@ def record_alert(
                 error=error[:300],
                 attempts=1,
                 sent_at=_now(),
+                recipient=recipient,
             )
         )
     elif row.status != c.ALERT_SENT:
@@ -417,6 +460,21 @@ def list_alerts(db: Session, item_id: int) -> list[Alert]:
     return list(
         db.scalars(select(Alert).where(Alert.item_id == item_id).order_by(Alert.sent_at.desc(), Alert.id.desc()))
     )
+
+
+def alert_page(db: Session, status: str, page: int, page_size: int) -> tuple[list[tuple[Alert, str]], int]:
+    """Alerts newest first with the item name (kept as text if the item is gone), optionally only one status."""
+    conds = [Alert.status == status] if status in (c.ALERT_SENT, c.ALERT_FAILED) else []
+    total = db.scalar(select(func.count()).select_from(Alert).where(*conds)) or 0
+    stmt = (
+        select(Alert, Item.name)
+        .join(Item, Item.id == Alert.item_id)
+        .where(*conds)
+        .order_by(Alert.sent_at.desc(), Alert.id.desc())
+        .limit(page_size)
+        .offset((max(page, 1) - 1) * page_size)
+    )
+    return [(a, name) for a, name in db.execute(stmt).all()], total
 
 
 # --------------------------------------------------------------- channels

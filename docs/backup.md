@@ -7,7 +7,7 @@ Everything Expirivo knows is in PostgreSQL, except the master key. You need both
 | Item | How | Notes |
 |---|---|---|
 | The database | `pg_dump` | Items, users, channels (secrets are encrypted), alerts, the audit log |
-| The master key | Copy `master.key` (or your `EXPIRIVO_MASTER_KEY` value) to a password manager or vault | Without it the saved webhook URLs, SMTP passwords and calendar link cannot be decrypted. Store it apart from the database dump |
+| The master key | Copy `master.key` (created and shown once by first-run setup, or your `EXPIRIVO_MASTER_KEY` value) to a password manager or vault | Without it the saved webhook URLs, SMTP passwords and calendar link cannot be decrypted. Store it apart from the database dump |
 | `.env` / environment | Your secrets manager | Contains the database URL |
 
 ## Back up

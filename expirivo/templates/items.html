@@ -2,11 +2,16 @@
 {% block content %}
 {% import "_macros.html" as m %}
 <div class="page-head">
-  <h1>Items</h1>
+  <div>
+    <h1>{% if archived_view %}Archive{% else %}Items{% endif %}</h1>
+    {% if archived_view %}<p class="lede">Archived items do not send alerts. Restore one to start tracking it again.</p>{% endif %}
+  </div>
   <div class="actions">
-    <a class="btn" href="/items/import">Import</a>
+    <a class="btn{% if mine %} btn-on{% endif %}" href="{{ '/items' if mine else '/items?mine=1' }}" aria-pressed="{{ 'true' if mine else 'false' }}">My items</a>
+    <a class="btn{% if archived_view %} btn-on{% endif %}" href="{{ '/items' if archived_view else '/items?archived=1' }}" aria-pressed="{{ 'true' if archived_view else 'false' }}">Archive</a>
+    {% if user.can_edit %}<a class="btn" href="/items/import">Import</a>{% endif %}
     <a class="btn" href="{{ export_url }}">Export CSV</a>
-    <a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add item</a>
+    {% if user.can_edit %}<a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add item</a>{% endif %}
   </div>
 </div>
 {% if saved_filters or filtered %}
@@ -32,6 +37,7 @@
   <div class="field"><label for="f-q">Search</label>
     <input id="f-q" name="q" type="search" value="{{ q }}" placeholder="Search name, owner or notes"
            hx-get="/items" hx-include="#filters" hx-trigger="input changed delay:300ms, search"></div>
+  {% if mine %}<input type="hidden" name="mine" value="1">{% endif %}{% if archived_view %}<input type="hidden" name="archived" value="1">{% endif %}
   <button type="button" class="btn filters-toggle" id="filters-toggle" aria-expanded="{{ 'true' if filtered else 'false' }}" aria-controls="filters">Filters and sort</button>
   <div class="field"><label for="f-type">Type</label>
     <select id="f-type" name="type"><option value="">All types</option>

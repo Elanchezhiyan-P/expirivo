@@ -4,7 +4,9 @@ Self-hosted expiry tracker for DevOps teams. Track TLS certificates, domains, AP
 
 - Python (FastAPI) with PostgreSQL. Server-rendered HTML with HTMX, no Node toolchain, no SPA, no CDN: every asset is vendored and works offline.
 - Sources: web UI, YAML inventory, TLS probe, RDAP domain expiry, Microsoft Entra ID app secrets and certificates, and a JSON API.
-- Stores **metadata only** (name, type, owner, tags, expiry date, notes, renewal link). Never secret values.
+- Stores **metadata only** (name, type, owner, tags, expiry date, notes, renewal link, renewal cost). Never secret values.
+- Alerts reach the right person: Slack and Teams cards with Open and Renew buttons, email with Cc and Bcc, and direct email to an item's owner.
+- A calm "Vault" look by default and a colourful "Sunrise" skin, for desktop, tablet and phone.
 
 ![Dashboard](docs/screenshots/dashboard.jpg)
 
@@ -22,7 +24,7 @@ Self-hosted expiry tracker for DevOps teams. Track TLS certificates, domains, AP
 
 ## Status
 
-Milestones 1 to 4 are implemented (rewritten from Go to Python with PostgreSQL in 0.5.0): the web UI and scheduler, `check` mode with a YAML inventory and TLS probe, OIDC login with RDAP domain expiry and a JSON API, and Microsoft Entra ID discovery. Entra ID and OIDC are tested against mocks, not live services. See [CHANGELOG.md](CHANGELOG.md).
+Milestones 1 to 4 are implemented (rewritten from Go to Python with PostgreSQL in 0.5.0): the web UI and scheduler, `check` mode with a YAML inventory and TLS probe, OIDC login with RDAP domain expiry and a JSON API, and Microsoft Entra ID discovery. Since then: accounts with two-factor sign-in, search and bulk actions, archive, owners as people, renewal cost, alert history, a read-only role and a redesigned UI. Entra ID and OIDC are tested against mocks, not live services. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Quickstart (local)
 
@@ -38,17 +40,14 @@ pip install -e ".[dev]"
 #    pgAdmin: right-click Databases > Create > Database, or:
 #    psql -U postgres -c "CREATE DATABASE expirivo" -c "CREATE DATABASE expirivo_test"
 
-# 3. Create the master key. Keep it somewhere safe, outside the database.
-python -m expirivo genkey > master.key
-
-# 4. Copy .env.example to .env and put your database password in it
+# 3. Copy .env.example to .env and put your database password in it
 copy .env.example .env
 
-# 5. Run (tables are created automatically on first start)
+# 4. Run (tables are created automatically on first start)
 python -m expirivo serve
 ```
 
-Open <http://localhost:8000>, create the administrator account, then:
+Open <http://localhost:8000> and create the administrator account. On a first run with no master key configured, setup also generates one, saves it to `master.key` (or the path in `EXPIRIVO_MASTER_KEY_FILE`) and shows it once so you can copy it into a password manager. To bring your own key instead, run `python -m expirivo genkey > master.key` before starting. Then:
 
 1. **Settings > Add webhook** (Slack, Teams, any JSON endpoint) or **Add SMTP**, and press **Send test**.
 2. **Add item** for each thing that expires.
@@ -61,7 +60,7 @@ Session cookies are `Secure`, so browsers only keep them over HTTPS. `http://loc
 ### Docker
 
 ```sh
-docker compose run --rm expirivo genkey > master.key
+docker compose run --rm expirivo genkey > master.key   # Docker secrets are read-only, so create the key up front
 echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
 docker compose up -d            # Expirivo plus PostgreSQL, see docker-compose.yml
 ```
@@ -78,7 +77,7 @@ Environment variables, plus an optional YAML file (`--config` or `EXPIRIVO_CONFI
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `EXPIRIVO_MASTER_KEY` / `EXPIRIVO_MASTER_KEY_FILE` | required | 32-byte base64 key that encrypts saved secrets. `serve` refuses to start without it. |
+| `EXPIRIVO_MASTER_KEY` / `EXPIRIVO_MASTER_KEY_FILE` | `master.key` file | 32-byte base64 key that encrypts saved secrets. If none exists on a first run, the setup page creates the file and shows the key once. Once users exist, `serve` refuses to start without it. |
 | `EXPIRIVO_DATABASE_URL` | required | PostgreSQL URL, for example `postgresql://user:pass@localhost:5432/expirivo` |
 | `EXPIRIVO_HOST`, `EXPIRIVO_PORT` | `127.0.0.1`, `8000` | Listen address (use `0.0.0.0` in a container) |
 | `EXPIRIVO_TZ` | `UTC` | Time zone that defines "today" |
@@ -114,8 +113,20 @@ It uses the same database and the same "fire once" records as `serve`, so runnin
 - Calendar feed (Settings > Calendar) for Outlook, Google or Apple Calendar, and a weekly digest message.
 - CSV import and export of items.
 - Two-factor sign-in with an authenticator app (Account page).
+- Alert history (Settings > Alert history): every alert sent or failed, with the recipient and the error.
+- Slack and Teams webhooks get rich cards; other webhooks get plain JSON. See [docs/api.md](docs/api.md) for the payload.
+- Roles: Administrator, User and read-only Viewer (see [docs/security.md](docs/security.md)).
 - [Backup, restore and upgrades](docs/backup.md).
 
+
+## Using the app
+
+- **Dashboard:** a greeting card with the item that expires next, status tiles, charts of what expires per month and per type, and renewal spend per currency for items that have a cost.
+- **Items:** filter, sort and save filters; bulk snooze, set owner or archive; **My items** shows what you own (by username or email); **Archive** holds items that no longer alert, until you restore or permanently delete them (admins). Duplicate, renew (with history) and snooze from an item.
+- **Owners as people:** give an item an owner email (filled in automatically when the owner is a user with an email) and Expirivo also emails the owner directly through your first email channel. Turn this off in Settings > Notifications.
+- **Search and jump:** press `Ctrl K` (`Cmd K` on Mac) to find items and open any page.
+- **Keyboard:** `n` new item, `/` search, `g` then `d` dashboard, `g` then `i` items.
+- **Appearance:** Account > Appearance switches between Vault and Sunrise, and the sidebar can be resized by dragging its edge.
 
 ## How alerts work
 
@@ -139,7 +150,7 @@ python -m pytest              # tests
 
 Tests run on PostgreSQL when `EXPIRIVO_TEST_DATABASE_URL` is set (each test uses its own throwaway schema, so use a dedicated database) and fall back to a temporary SQLite file otherwise.
 
-Architecture decisions are in [docs/adr](docs/adr). Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+Architecture decisions are in [docs/adr](docs/adr). Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Branching, commit messages, what never to commit and how to release are in [docs/git.md](docs/git.md).
 
 ## Licence
 

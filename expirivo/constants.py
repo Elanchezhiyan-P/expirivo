@@ -37,6 +37,8 @@ SOURCE_API = "api"
 
 ROLE_ADMIN = "admin"
 ROLE_USER = "user"
+ROLE_VIEWER = "viewer"
+ROLES = (ROLE_ADMIN, ROLE_USER, ROLE_VIEWER)
 
 CHANNEL_SMTP = "smtp"
 CHANNEL_WEBHOOK = "webhook"

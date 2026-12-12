@@ -84,3 +84,20 @@ def test_genkey_version_and_rotate_key(env, factory, monkeypatch, capsys):
     assert secretbox.Box(secretbox.decode_key(new_key)).open(sealed) == "https://hooks.example.com/x"
     with pytest.raises(secretbox.SecretError):
         old_box.open(sealed)
+
+
+def test_serve_build_without_key_on_first_run_only(env, monkeypatch, factory, tmp_path):
+    from expirivo import runtime
+    from expirivo.config import load_config
+
+    monkeypatch.delenv("EXPIRIVO_MASTER_KEY")
+    cfg = load_config()
+    with pytest.raises(secretbox.SecretError, match="no master key"):
+        runtime.build(cfg)
+    rt = runtime.build(cfg, allow_pending_key=True)  # first run: no users yet
+    assert not rt.box.ready
+    with factory() as db:
+        repo.create_first_admin(db, "admin", "", "hash")
+        db.commit()
+    with pytest.raises(secretbox.SecretError, match="already has users"):
+        runtime.build(cfg, allow_pending_key=True)

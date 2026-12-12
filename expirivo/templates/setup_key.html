@@ -1,0 +1,17 @@
+{% extends "layout.html" %}
+{% block content %}
+<section class="card narrow">
+  <h1>Save your master key</h1>
+  <p>The administrator account was created. Expirivo also generated a master key. It encrypts the webhook URLs, SMTP passwords and other secrets you save, and it is stored in a file on this server, not in the database.</p>
+  <div class="field">
+    <label for="mk">Master key</label>
+    <input id="mk" value="{{ master_key }}" readonly autocomplete="off" spellcheck="false">
+    <p class="hint">Saved to <code>{{ key_path }}</code>. This is the only time it is shown here.</p>
+  </div>
+  <p>Copy it into a password manager or vault now. A database backup alone cannot be restored without it: if the key file is lost, saved channel secrets must be entered again.</p>
+  <p class="actions">
+    <button type="button" class="btn" data-download="expirivo-master.key" data-download-target="#mk" data-download-header="">Download key file</button>
+    <a class="btn btn-primary" href="/login">I saved it, continue to sign in</a>
+  </p>
+</section>
+{% endblock %}

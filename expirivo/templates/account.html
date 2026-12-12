@@ -19,6 +19,41 @@
       <option value="sunrise">Sunrise: colourful</option>
     </select>
   </div>
+  <div class="field">
+    <label for="mode-select">Colour mode</label>
+    <select id="mode-select">
+      <option value="system">Match my device</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="accent-select">Accent colour</label>
+    <select id="accent-select" data-pref="accent" aria-describedby="h-accent">
+      <option value="">Blue (default)</option>
+      <option value="teal">Teal</option>
+      <option value="green">Green</option>
+      <option value="violet">Violet</option>
+      <option value="rose">Rose</option>
+      <option value="orange">Orange</option>
+    </select>
+    <p id="h-accent" class="hint">Used for buttons, links and highlights in the Vault style.</p>
+  </div>
+  <div class="field">
+    <label for="size-select">Text size</label>
+    <select id="size-select" data-pref="size">
+      <option value="small">Small</option>
+      <option value="">Default</option>
+      <option value="large">Large</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="density-select">Table spacing</label>
+    <select id="density-select" data-pref="density">
+      <option value="">Comfortable (default)</option>
+      <option value="compact">Compact</option>
+    </select>
+  </div>
 </section>
 
 <section class="card" aria-labelledby="h-profile">

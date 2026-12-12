@@ -24,6 +24,7 @@ log = logging.getLogger("expirivo.scheduler")
 SETTING_DEFAULT_THRESHOLDS = "default_thresholds"
 SETTING_DIGEST_ENABLED = "digest_enabled"  # "1" when the weekly digest is on
 SETTING_DIGEST_DAY = "digest_day"  # 0 = Monday ... 6 = Sunday
+SETTING_OWNER_EMAILS = "owner_emails"  # "0" turns off direct emails to item owners; on otherwise
 SETTING_DIGEST_LAST = "digest_last"  # ISO date of the last digest that was delivered
 DIGEST_WINDOW_DAYS = 30
 
@@ -199,6 +200,8 @@ class Scheduler:
                     s.failed += 1
             s.channels = len(targets)
             s.items = len(items)
+            owner_mail = repo.get_setting(db, SETTING_OWNER_EMAILS, "1") != "0"
+            smtp = next(((i, n, nt) for i, n, nt, _o in targets if isinstance(nt, notify.SmtpNotifier)), None)
             today: date = self.clock().astimezone(self.zone).date()
             for item in items:
                 res = evaluate(item.expiry_date, today, effective_thresholds(item.threshold_list, defaults))
@@ -223,11 +226,31 @@ class Scheduler:
                         repo.record_alert(db, item.id, res.threshold, item.expiry_date, ch_id, c.ALERT_FAILED, str(e))
                         s.failed += 1
                         log.warning("alert delivery failed item=%d channel=%s err=%s", item.id, ch_name, e)
+                if owner_mail and smtp and item.owner_email.strip():
+                    self._email_owner(db, item, res, smtp, s)
                 db.commit()  # persist after each item so a crash never loses delivery records
             self._digest(db, items, targets, today, s)
             db.commit()
         self.last_run_at, self.last_summary = self.clock(), s
         return s
+
+    def _email_owner(self, db: Session, item: Item, res: Result, smtp: tuple, s: Summary) -> None:
+        """Send the alert straight to the item's owner through the first email channel, once per threshold."""
+        ch_id, ch_name, notifier = smtp
+        who = item.owner_email.strip()
+        key = who.lower()
+        if repo.alert_state(db, item.id, res.threshold, item.expiry_date, ch_id, key) == c.ALERT_SENT:
+            return
+        try:
+            notifier.for_recipient(who).send(build_message(item, res, self.base_url))
+            repo.record_alert(db, item.id, res.threshold, item.expiry_date, ch_id, c.ALERT_SENT, recipient=key)
+            s.sent += 1
+        except Exception as e:  # noqa: BLE001 - recorded, retried on the next evaluation
+            repo.record_alert(
+                db, item.id, res.threshold, item.expiry_date, ch_id, c.ALERT_FAILED, str(e), recipient=key
+            )
+            s.failed += 1
+            log.warning("owner email failed item=%d channel=%s err=%s", item.id, ch_name, e)
 
     def _digest(self, db: Session, items: list[Item], targets: list, today: date, s: Summary) -> None:
         """Send the weekly digest once on the chosen weekday, after the alerts."""

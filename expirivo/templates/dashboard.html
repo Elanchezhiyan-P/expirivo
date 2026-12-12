@@ -4,7 +4,7 @@
 {% if total == 0 %}
 <div class="page-head">
   <div>
-    <h1>{{ greeting }}, {{ user.username }}</h1>
+    <h1><span data-greeting>{{ greeting }}</span>, {{ user.username }}</h1>
     <p class="lede">Nothing is being tracked yet.</p>
   </div>
 </div>
@@ -18,12 +18,12 @@
 {% set top = next_items[0] if next_items else none %}
 <section class="hero{% if not top %} hero-calm{% endif %}" aria-labelledby="hero-title">
   <div>
-    <h1 id="hero-title">{{ greeting }}, {{ user.username }}</h1>
+    <h1 id="hero-title"><span data-greeting>{{ greeting }}</span>, {{ user.username }}</h1>
     <p>{% if urgent %}{{ urgent }} item{% if urgent != 1 %}s need{% else %} needs{% endif %} you soon{% if expired_count %}: {{ expired_count }} already expired{% endif %}{% if expired_count and due7_count %}, {% elif due7_count %}: {% endif %}{% if due7_count %}{{ due7_count }} due within 7 days{% endif %}.
       {% elif due30_count %}Nothing is urgent. {{ due30_count }} item{% if due30_count != 1 %}s expire{% else %} expires{% endif %} in the next 30 days.
       {% else %}Everything is on track. {{ total }} item{% if total != 1 %}s are{% else %} is{% endif %} being watched for you.{% endif %}</p>
     <div class="actions">
-      <a class="btn btn-light" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add item</a>
+      {% if user.can_edit %}<a class="btn btn-light" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add item</a>{% endif %}
       <a class="btn btn-glass" href="/items">See all items</a>
     </div>
   </div>
@@ -33,7 +33,7 @@
     <h2>{{ top.item.name }}</h2>
     <p class="when">{{ top.days_text|capitalize }} &middot; {{ top.item.expiry_date|fmt_date }}</p>
     <div class="actions">
-      {% if top.item.source == "ui" %}<a class="btn btn-light" {{ m.modal_link("/items/" ~ top.item.id ~ "/renew") }}>{{ m.icon("renew") }} Renew</a>{% endif %}
+      {% if top.item.source == "ui" and user.can_edit %}<a class="btn btn-light" {{ m.modal_link("/items/" ~ top.item.id ~ "/renew") }}>{{ m.icon("renew") }} Renew</a>{% endif %}
       <a class="btn btn-glass" href="/items/{{ top.item.id }}">Open</a>
     </div>
   </div>
@@ -80,13 +80,26 @@
   </section>
 </div>
 
+{% if spend_year %}
+<section class="card spend" aria-labelledby="h-spend">
+  <h2 id="h-spend">Renewal spend</h2>
+  <div class="spend-grid">
+    <div><span class="eyebrow">Next 90 days</span>
+      {% for cur, amt in spend_90 %}<p class="spend-amt num">{{ "{:,.2f}".format(amt / 100) }} <span class="muted">{{ cur }}</span></p>{% else %}<p class="muted">Nothing with a cost is due.</p>{% endfor %}</div>
+    <div><span class="eyebrow">Next 12 months</span>
+      {% for cur, amt in spend_year %}<p class="spend-amt num">{{ "{:,.2f}".format(amt / 100) }} <span class="muted">{{ cur }}</span></p>{% endfor %}</div>
+  </div>
+  <p class="muted insight-note">Adds up the cost you entered on items that expire in that time. Totals are kept per currency.</p>
+</section>
+{% endif %}
+
 <h2>Next to expire</h2>
 <div class="table-wrap">
 <table class="stack">
   <caption class="visually-hidden">The ten items expiring soonest</caption>
   <thead><tr><th scope="col">Item</th><th scope="col">Owner</th><th scope="col">Time left</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
   <tbody>
-  {% for v in next_items %}{{ m.item_row(v, false) }}{% endfor %}
+  {% for v in next_items %}{{ m.item_row(v, false, false, user.can_edit) }}{% endfor %}
   </tbody>
 </table>
 </div>

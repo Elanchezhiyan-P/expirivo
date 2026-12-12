@@ -40,7 +40,7 @@ def _serve(args: list[str]) -> int:
 
     cfg = _config(args)
     setup_logging(cfg)
-    rt = build(cfg)
+    rt = build(cfg, allow_pending_key=True)
     rt.scheduler.start()
     try:
         uvicorn.run(

@@ -20,6 +20,13 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - New look: a calm "Vault" skin by default and a colourful "Sunrise" skin (Account > Appearance), vendored Plus Jakarta Sans, greeting card and charts on the dashboard, date stamps and Renew and Edit buttons on every item row, a resizable sidebar and an account menu.
 - Command palette (Ctrl K) to search items and jump to any page, bulk actions on the item list (snooze, set owner, delete), and toast messages with a progress bar.
 - Redesigned Settings pages (cards, split layouts, channel list), a visual type picker in the item dialog, and timelines on the item detail page.
+- Owners as people: an optional owner email on each item (filled in from the matching user), a "My items" view, and alerts emailed straight to the owner through the first email channel (switch in Settings > Notifications).
+- Alert history page (Settings > Alert history) listing every alert that was sent or failed, with the recipient and the error.
+- Slack and Teams webhooks now receive rich cards with the item details and Open and Renew buttons; other webhooks keep the plain JSON payload.
+- Renewal cost and currency on each item, with 90 day and 12 month spend per currency on the dashboard; cost columns in CSV import and export.
+- Archive instead of delete: archived items stop alerting and leave every list, and can be restored; permanent deletion only happens from the archive. Duplicate an item from its page.
+- A read-only Viewer role that can look at items but not add, edit, archive or delete them.
+- A redesigned sign-in page, docs/git.md (Git workflow) and an updated README.
 
 ### Changed
 

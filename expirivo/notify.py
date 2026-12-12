@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import smtplib
 import ssl
 from dataclasses import dataclass
@@ -33,6 +34,10 @@ class Message:
     link: str = ""
     test: bool = False
     event: str = ""
+
+    @property
+    def renew_link(self) -> str:
+        return f"{self.link}/renew" if self.link and self.item_id else ""
 
 
 class Notifier(Protocol):
@@ -92,6 +97,12 @@ class SmtpNotifier:
         self.cc = parse_addresses(config.get("cc") or "", allow_empty=True)
         self.bcc = parse_addresses(config.get("bcc") or "", allow_empty=True)
 
+    def for_recipient(self, address: str) -> SmtpNotifier:
+        """The same server and sender, but the message goes only to one address (an item's owner)."""
+        other = copy.copy(self)
+        other.recipients, other.cc, other.bcc = [("", address)], [], []
+        return other
+
     def envelope_recipients(self) -> list[str]:
         """To, Cc and Bcc addresses without duplicates (compared case-insensitively), in that order."""
         seen: set[str] = set()
@@ -139,6 +150,102 @@ class SmtpNotifier:
             raise NotifyError(f"smtp: {type(e).__name__}: {e}") from e
 
 
+_SLACK_HOSTS = ("hooks.slack.com", ".slack.com")
+_TEAMS_HOSTS = (".webhook.office.com", "webhook.office.com", ".logic.azure.com", ".powerplatform.com", ".office.com")
+
+
+def webhook_flavor(url: str) -> str:
+    """``slack``, ``teams`` or ``generic``, guessed from the host of the webhook URL."""
+    host = (urlsplit(url).hostname or "").lower()
+    if host == "hooks.slack.com" or host.endswith(".slack.com"):
+        return "slack"
+    if host.endswith(_TEAMS_HOSTS) or host == "webhook.office.com":
+        return "teams"
+    return "generic"
+
+
+def _when(msg: Message) -> str:
+    if msg.expired:
+        return f"expired {-msg.days_left} day(s) ago"
+    return "expires today" if msg.days_left == 0 else f"expires in {msg.days_left} day(s)"
+
+
+def _slack_escape(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def slack_payload(msg: Message) -> dict:
+    """Block Kit message: a header, the key facts and Open and Renew buttons."""
+    blocks: list[dict] = [{"type": "header", "text": {"type": "plain_text", "text": msg.subject[:150]}}]
+    if msg.item_id:
+        facts = [
+            ("Type", c.type_label(msg.item_type)),
+            ("Owner", msg.owner or "-"),
+            ("Expires", msg.expiry_date),
+            ("When", _when(msg)),
+        ]
+        blocks.append(
+            {
+                "type": "section",
+                "fields": [{"type": "mrkdwn", "text": f"*{k}*\n{_slack_escape(v)}"} for k, v in facts],
+            }
+        )
+    else:
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": _slack_escape(msg.body)[:2900]}})
+    buttons = []
+    if msg.link:
+        buttons.append({"type": "button", "text": {"type": "plain_text", "text": "Open"}, "url": msg.link})
+    if msg.renew_link:
+        buttons.append(
+            {
+                "type": "button",
+                "style": "primary",
+                "text": {"type": "plain_text", "text": "Renew"},
+                "url": msg.renew_link,
+            }
+        )
+    if buttons:
+        blocks.append({"type": "actions", "elements": buttons})
+    return {"text": msg.subject, "blocks": blocks}
+
+
+def teams_payload(msg: Message) -> dict:
+    """An Adaptive Card in the envelope that Teams webhooks and Workflows accept."""
+    color = "Attention" if msg.expired else "Warning" if msg.item_id else "Default"
+    body: list[dict] = [
+        {"type": "TextBlock", "text": msg.subject, "weight": "Bolder", "size": "Medium", "wrap": True, "color": color}
+    ]
+    if msg.item_id:
+        facts = [
+            ("Type", c.type_label(msg.item_type)),
+            ("Owner", msg.owner or "-"),
+            ("Expires", msg.expiry_date),
+            ("When", _when(msg)),
+        ]
+        body.append({"type": "FactSet", "facts": [{"title": k, "value": v} for k, v in facts]})
+    else:
+        body.append({"type": "TextBlock", "text": msg.body, "wrap": True})
+    actions = []
+    if msg.link:
+        actions.append({"type": "Action.OpenUrl", "title": "Open", "url": msg.link})
+    if msg.renew_link:
+        actions.append({"type": "Action.OpenUrl", "title": "Renew", "url": msg.renew_link})
+    card = {
+        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+        "type": "AdaptiveCard",
+        "version": "1.4",
+        "body": body,
+    }
+    if actions:
+        card["actions"] = actions
+    return {
+        "type": "message",
+        "attachments": [
+            {"contentType": "application/vnd.microsoft.card.adaptive", "contentUrl": None, "content": card}
+        ],
+    }
+
+
 class WebhookNotifier:
     kind = c.CHANNEL_WEBHOOK
 
@@ -148,7 +255,12 @@ class WebhookNotifier:
             raise ValueError(f"webhook: {err}")
         self.url, self.allow_private = url, allow_private
 
-    def send(self, msg: Message) -> None:
+    def payload(self, msg: Message) -> dict:
+        flavor = webhook_flavor(self.url)
+        if flavor == "slack":
+            return slack_payload(msg)
+        if flavor == "teams":
+            return teams_payload(msg)
         payload = {
             "text": f"{msg.subject}\n{msg.body}",
             "event": msg.event or ("test" if msg.test else "expiry_alert"),
@@ -162,9 +274,11 @@ class WebhookNotifier:
             "expired": msg.expired,
             "url": msg.link or None,
         }
-        payload = {k: v for k, v in payload.items() if v is not None}
+        return {k: v for k, v in payload.items() if v is not None}
+
+    def send(self, msg: Message) -> None:
         try:
-            resp = request("POST", self.url, allow_private=self.allow_private, timeout=15, json_body=payload)
+            resp = request("POST", self.url, allow_private=self.allow_private, timeout=15, json_body=self.payload(msg))
         except BlockedAddressError as e:
             raise NotifyError(str(e)) from e
         except (OSError, ValueError) as e:

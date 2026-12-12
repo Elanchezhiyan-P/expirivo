@@ -25,7 +25,7 @@
     <nav aria-label="Main" class="nav">
       <a href="/" title="Dashboard"{% if active == "dashboard" %} aria-current="page"{% endif %}>{{ m.icon("dashboard") }}<span class="nav-label">Dashboard</span></a>
       <a href="/items" title="Items"{% if active == "items" %} aria-current="page"{% endif %}>{{ m.icon("items") }}<span class="nav-label">Items</span></a>
-      <a href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML" class="nav-add" title="Add item" aria-label="Add item">{{ m.icon("plus") }}</a>
+      {% if user.can_edit %}<a href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML" class="nav-add" title="Add item" aria-label="Add item">{{ m.icon("plus") }}</a>{% endif %}
       {% if user.is_admin %}<a href="/settings" title="Settings"{% if active == "settings" %} aria-current="page"{% endif %}>{{ m.icon("settings") }}<span class="nav-label">Settings</span></a>{% endif %}
       <a href="/account" title="Account"{% if active == "account" %} aria-current="page"{% endif %}>{{ m.icon("account") }}<span class="nav-label">Account</span></a>
     </nav>
@@ -36,7 +36,6 @@
         <svg class="chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 15l6-6 6 6"/></svg>
       </button>
       <div class="usermenu" id="usermenu" role="menu" aria-label="Account menu" hidden>
-        <a class="menu-item" role="menuitem" href="/account">{{ m.icon("account") }}<span class="menu-label">Account</span></a>
         <button type="button" class="menu-item" role="menuitem" id="theme-toggle" aria-pressed="false">{{ m.icon("theme") }}<span class="menu-label">Dark theme</span></button>
         <form method="post" action="/logout" class="menu-form">
           <input type="hidden" name="csrf_token" value="{{ csrf }}">
@@ -58,6 +57,11 @@
       {% block content %}{% endblock %}
     </main>
     {% if user %}<dialog id="modal" class="modal" aria-labelledby="modal-title"><div id="modal-body"></div></dialog>
+    <dialog id="confirm" class="modal modal-confirm" aria-labelledby="confirm-title" aria-describedby="confirm-msg">
+      <h2 id="confirm-title">Are you sure?</h2>
+      <p id="confirm-msg"></p>
+      <div class="actions"><button type="button" class="btn" id="confirm-cancel">Cancel</button><button type="button" class="btn btn-danger" id="confirm-ok">Confirm</button></div>
+    </dialog>
     <dialog id="palette" class="palette" aria-label="Search and jump">
       <div class="palette-box">
         <div class="palette-field">{{ m.icon("search") }}<input id="palette-input" type="text" placeholder="Search items or jump to a page" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list"><kbd>Esc</kbd></div>
@@ -70,8 +74,12 @@
       <li><a href="/items" data-group="Go to">Items</a></li>
       <li><a href="/items?status=expired" data-group="Go to" data-keys="overdue past">Expired items</a></li>
       <li><a href="/items?status=due7" data-group="Go to" data-keys="soon urgent week">Expiring within 7 days</a></li>
+      <li><a href="/items?mine=1" data-group="Go to" data-keys="assigned owner me">My items</a></li>
+      <li><a href="/items?archived=1" data-group="Go to" data-keys="restore deleted">Archive</a></li>
+      {% if user.can_edit %}
       <li><a href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML" data-group="Actions" data-keys="create new">Add an item</a></li>
       <li><a href="/items/import" data-group="Actions" data-keys="csv upload">Import from CSV</a></li>
+      {% endif %}
       <li><a href="/items/export.csv" data-group="Actions" data-keys="download csv">Export items to CSV</a></li>
       <li><a href="/account" data-group="Go to" data-keys="profile password two-factor 2fa sessions">Account</a></li>
       {% if user.is_admin %}
@@ -81,6 +89,7 @@
       <li><a href="/settings/tokens" data-group="Settings" data-keys="api key">API tokens</a></li>
       <li><a href="/settings/users" data-group="Settings" data-keys="people admin">Users</a></li>
       <li><a href="/settings/calendar" data-group="Settings" data-keys="ical feed subscribe">Calendar feed</a></li>
+      <li><a href="/settings/alerts" data-group="Settings" data-keys="sent failed deliveries history">Alert history</a></li>
       <li><a href="/settings/audit" data-group="Settings" data-keys="history log">Audit log</a></li>
       <li><a href="/settings/health" data-group="Settings" data-keys="status scheduler">Health</a></li>
       {% endif %}

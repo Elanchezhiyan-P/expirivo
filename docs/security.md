@@ -24,7 +24,7 @@ The Content Security Policy is `default-src 'none'; script-src 'self'; style-src
 
 ## Secrets saved in the UI
 
-SMTP passwords and webhook URLs are encrypted with AES-256-GCM using a random nonce per value, under a 32-byte master key from `EXPIRIVO_MASTER_KEY` or `EXPIRIVO_MASTER_KEY_FILE`. The key never touches the database. `serve` refuses to start without it. Saved secrets are never rendered back into forms.
+SMTP passwords and webhook URLs are encrypted with AES-256-GCM using a random nonce per value, under a 32-byte master key from `EXPIRIVO_MASTER_KEY` or `EXPIRIVO_MASTER_KEY_FILE`. The key never touches the database. On a first run with no key configured, the setup page generates one, writes it exclusively to the key file (default `master.key`, owner-only permissions) and shows it once for you to back up. Once users exist, `serve` refuses to start without the key. Saved secrets are never rendered back into forms.
 
 Note that a webhook URL is the credential for Slack and Teams, which is why it is encrypted.
 
@@ -71,3 +71,9 @@ When `EXPIRIVO_TLS_CERT` and `EXPIRIVO_TLS_KEY` are set, the server uses TLS 1.3
 ## Container
 
 The image is based on `python:3.12-slim`, runs as UID 65532, and works with a read-only root filesystem (all state is in PostgreSQL).
+
+## Roles
+
+- **Administrator**: everything, including Settings, users, channels and permanent deletion.
+- **User**: adds, edits, renews, snoozes, imports and archives items.
+- **Viewer**: reads the dashboard, items and exports only. Every write route refuses a viewer with HTTP 403, not only the buttons being hidden.

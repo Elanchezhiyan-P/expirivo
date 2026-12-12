@@ -39,7 +39,9 @@
   <div class="field-row">
   <div class="field{% if form.errors.get('owner') %} has-error{% endif %}">
     <label for="if-owner">Owner</label>
-    <input id="if-owner" name="owner" value="{{ form.owner }}" maxlength="100" aria-describedby="e-owner">
+    <input id="if-owner" name="owner" value="{{ form.owner }}" maxlength="100" aria-describedby="h-owner e-owner" list="owner-options" autocomplete="off">
+    <datalist id="owner-options">{% for o in owner_options %}<option value="{{ o }}">{% endfor %}</datalist>
+    <p id="h-owner" class="hint">A person or a team. Pick a user to alert them by email.</p>
     <div id="e-owner">{{ m.field_error(form.errors.get('owner')) }}</div>
   </div>
 
@@ -52,8 +54,29 @@
   </div>
 
   </div>
-  <details class="more"{% if form.errors.get('renewal_link') or form.errors.get('thresholds') or form.errors.get('notes') or form.renewal_link or form.thresholds or form.notes %} open{% endif %}>
+  <details class="more"{% if form.errors.get('renewal_link') or form.errors.get('thresholds') or form.errors.get('notes') or form.errors.get('owner_email') or form.errors.get('cost') or form.errors.get('currency') or form.renewal_link or form.thresholds or form.notes or form.owner_email or form.cost %} open{% endif %}>
     <summary>More options</summary>
+  <div class="field{% if form.errors.get('owner_email') %} has-error{% endif %}">
+    <label for="if-oemail">Owner email</label>
+    <input id="if-oemail" name="owner_email" type="email" value="{{ form.owner_email }}" maxlength="254" aria-describedby="h-oemail e-oemail" autocomplete="off">
+    <p id="h-oemail" class="hint">Alerts for this item are also emailed here. Filled in for you when the owner is a user with an email.</p>
+    <div id="e-oemail">{{ m.field_error(form.errors.get('owner_email')) }}</div>
+  </div>
+
+  <div class="field-row">
+    <div class="field{% if form.errors.get('cost') %} has-error{% endif %}">
+      <label for="if-cost">Renewal cost</label>
+      <input id="if-cost" name="cost" value="{{ form.cost }}" inputmode="decimal" placeholder="1200.00" aria-describedby="e-cost">
+      <div id="e-cost">{{ m.field_error(form.errors.get('cost')) }}</div>
+    </div>
+    <div class="field{% if form.errors.get('currency') %} has-error{% endif %}">
+      <label for="if-cur">Currency</label>
+      <input id="if-cur" name="currency" value="{{ form.currency }}" maxlength="3" list="currency-options" placeholder="USD" autocomplete="off" aria-describedby="e-cur">
+      <datalist id="currency-options">{% for cur in ("USD", "EUR", "GBP", "INR", "AUD", "CAD", "CHF", "JPY", "SGD", "AED", "ZAR", "BRL", "SEK", "NOK", "DKK", "NZD") %}<option value="{{ cur }}">{% endfor %}</datalist>
+      <div id="e-cur">{{ m.field_error(form.errors.get('currency')) }}</div>
+    </div>
+  </div>
+
   <div class="field{% if form.errors.get('renewal_link') %} has-error{% endif %}">
     <label for="if-link">Renewal link</label>
     <input id="if-link" name="renewal_link" type="url" value="{{ form.renewal_link }}" maxlength="500" aria-describedby="e-link">

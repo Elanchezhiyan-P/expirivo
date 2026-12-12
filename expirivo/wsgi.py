@@ -13,6 +13,6 @@ from .runtime import build, setup_logging
 load_dotenv()
 _cfg = load_config()
 setup_logging(_cfg)
-_runtime = build(_cfg)
+_runtime = build(_cfg, allow_pending_key=True)
 _runtime.scheduler.start()
 application = ASGIMiddleware(_runtime.app())

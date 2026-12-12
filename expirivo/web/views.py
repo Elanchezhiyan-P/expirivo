@@ -82,6 +82,18 @@ def segments(counts: dict[Status, int], total: int) -> list[Segment]:
 # ---------------------------------------------------------------- item form
 
 
+_COST_RE = re.compile(r"^\d{1,10}(\.\d{1,2})?$")
+_CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
+
+
+def cost_input(minor: int) -> str:
+    """The cost as typed into a form: ``1200`` or ``1200.50``; empty when no cost is set."""
+    if not minor:
+        return ""
+    major, cents = divmod(minor, 100)
+    return f"{major}.{cents:02d}" if cents else str(major)
+
+
 _HAS_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 _HOST_PORT = re.compile(r"^[A-Za-z0-9.-]+:\d{1,5}(/|$)")
 
@@ -108,6 +120,9 @@ class ItemForm:
     notes: str = ""
     renewal_link: str = ""
     thresholds: str = ""
+    owner_email: str = ""
+    cost: str = ""
+    currency: str = ""
     id: int = 0
     editing: bool = False
     errors: dict[str, str] = field(default_factory=dict)
@@ -123,6 +138,9 @@ class ItemForm:
             notes=item.notes,
             renewal_link=item.renewal_link,
             thresholds=item.thresholds,
+            owner_email=item.owner_email,
+            cost=cost_input(item.cost_minor),
+            currency=item.currency,
             id=item.id,
             editing=True,
         )
@@ -165,6 +183,23 @@ class ItemForm:
             thr = c.parse_thresholds(self.thresholds)
         except c.ThresholdError as e:
             self.errors["thresholds"] = str(e)
+        self.owner_email = self.owner_email.strip()
+        if self.owner_email and (
+            len(self.owner_email) > 254 or " " in self.owner_email or "@" not in parseaddr(self.owner_email)[1]
+        ):
+            self.errors["owner_email"] = "Enter a valid email address or leave it empty."
+        cost_minor = 0
+        self.currency = self.currency.strip().upper()
+        raw_cost = self.cost.strip().replace(",", "").replace(" ", "")
+        if raw_cost:
+            if not _COST_RE.match(raw_cost):
+                self.errors["cost"] = "Enter an amount such as 1200 or 1200.50."
+            else:
+                cost_minor = round(float(raw_cost) * 100)
+        if self.currency and not _CURRENCY_RE.match(self.currency):
+            self.errors["currency"] = "Use a 3 letter currency code such as USD."
+        elif cost_minor and not self.currency:
+            self.errors["currency"] = "Choose a currency for the cost."
         if self.errors or expiry is None:
             return None
         return ItemData(
@@ -176,6 +211,9 @@ class ItemForm:
             notes=self.notes,
             renewal_link=self.renewal_link,
             thresholds=thr,
+            owner_email=self.owner_email,
+            cost_minor=cost_minor,
+            currency=self.currency if cost_minor else "",
         )
 
 

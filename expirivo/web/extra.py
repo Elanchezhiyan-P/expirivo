@@ -27,6 +27,7 @@ from ..scheduler import (
     SETTING_DIGEST_DAY,
     SETTING_DIGEST_ENABLED,
     SETTING_DIGEST_LAST,
+    SETTING_OWNER_EMAILS,
 )
 from ..security import hash_token, new_token
 from .core import (
@@ -43,10 +44,11 @@ from .core import (
     redirect,
     render,
     require_admin,
+    require_editor,
     require_user,
 )
 from .ui import _load_item, _require_ui_item, parse_filter, start_session, today
-from .views import ItemForm, view_items
+from .views import ItemForm, cost_input, view_items
 
 log = logging.getLogger("expirivo.web")
 router = APIRouter()
@@ -57,7 +59,19 @@ TWOFA_TTL = 300
 FEED_KEY = "feed_token"
 IMPORT_MAX_BYTES = 1_000_000
 IMPORT_MAX_ROWS = 2000
-IMPORT_COLUMNS = ["name", "type", "expiry_date", "owner", "tags", "renewal_link", "thresholds", "notes"]
+IMPORT_COLUMNS = [
+    "name",
+    "type",
+    "expiry_date",
+    "owner",
+    "tags",
+    "renewal_link",
+    "thresholds",
+    "notes",
+    "owner_email",
+    "cost",
+    "currency",
+]
 AUDIT_PAGE = 50
 
 
@@ -75,7 +89,7 @@ def _renew_ctx(item, request: Request, new_expiry: str = "", error: str = "") ->
 
 
 @router.get("/items/{item_id}/renew")
-def renew_form(item_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_user)):
+def renew_form(item_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_editor)):
     item = _load_item(db, item_id)
     _require_ui_item(item, "renewed")
     ctx = _renew_ctx(item, request)
@@ -90,7 +104,7 @@ def renew(
     request: Request,
     new_expiry: str = Form(""),
     db: Session = Depends(get_db),
-    user: User = Depends(require_user),
+    user: User = Depends(require_editor),
 ):
     item = _load_item(db, item_id)
     _require_ui_item(item, "renewed")
@@ -123,7 +137,7 @@ def snooze(
     request: Request,
     days: int = Form(7),
     db: Session = Depends(get_db),
-    user: User = Depends(require_user),
+    user: User = Depends(require_editor),
 ):
     item = _load_item(db, item_id)
     until = today(request) + timedelta(days=min(max(days, 1), 90))
@@ -134,7 +148,7 @@ def snooze(
 
 
 @router.post("/items/{item_id}/unsnooze", dependencies=protected)
-def unsnooze(item_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_user)):
+def unsnooze(item_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_editor)):
     item = _load_item(db, item_id)
     repo.snooze_item(db, item, None)
     audit(db, user, "item.unsnooze", item.name)
@@ -152,7 +166,7 @@ def _cell(value: str) -> str:
 
 @router.get("/items/export.csv")
 def export_csv(request: Request, db: Session = Depends(get_db), user: User = Depends(require_user)):
-    f = parse_filter(request, today(request))
+    f = parse_filter(request, today(request), user)
     f.page, f.page_size = 1, 100_000
     items, _ = repo.list_items(db, f)
     out = io.StringIO()
@@ -169,6 +183,9 @@ def export_csv(request: Request, db: Session = Depends(get_db), user: User = Dep
                 _cell(i.renewal_link),
                 i.thresholds,
                 _cell(i.notes),
+                _cell(i.owner_email),
+                cost_input(i.cost_minor),
+                i.currency,
                 i.source,
             ]
         )
@@ -185,7 +202,7 @@ def import_template(user: User = Depends(require_user)):
     body = (
         ",".join(IMPORT_COLUMNS)
         + "\r\n"
-        + 'api.example.com,certificate,2027-03-01,Platform team,"production, web",,,\r\n'
+        + 'api.example.com,certificate,2027-03-01,Platform team,"production, web",,,,team@example.com,1200,USD\r\n'
     )
     return Response(
         body,
@@ -195,7 +212,7 @@ def import_template(user: User = Depends(require_user)):
 
 
 @router.get("/items/import")
-def import_page(request: Request, user: User = Depends(require_user)):
+def import_page(request: Request, user: User = Depends(require_editor)):
     return render(request, "import.html", "Import items", "items", result=None, errors=[])
 
 
@@ -215,7 +232,7 @@ def import_items(
     request: Request,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    user: User = Depends(require_user),
+    user: User = Depends(require_editor),
 ):
     raw = file.file.read(IMPORT_MAX_BYTES + 1)
     errors: list[str] = []
@@ -255,6 +272,9 @@ def import_items(
                 notes=row.get("notes", ""),
                 renewal_link=row.get("renewal_link", ""),
                 thresholds=re.sub(r"[;|\s]+", ",", row.get("thresholds", "").strip()),
+                owner_email=row.get("owner_email", ""),
+                cost=row.get("cost", ""),
+                currency=row.get("currency", ""),
             )
             data = form.validate()
             if data is None:
@@ -320,7 +340,14 @@ def filter_delete(filter_id: int, request: Request, db: Session = Depends(get_db
 # ------------------------------------------------- quick search, bulk actions
 
 BULK_MAX = 200
-BULK_FLASH = {"delete": "bulkdeleted", "snooze7": "bulksnoozed", "snooze30": "bulksnoozed", "unsnooze": "bulkunsnoozed"}
+BULK_FLASH = {
+    "delete": "bulkdeleted",
+    "snooze7": "bulksnoozed",
+    "snooze30": "bulksnoozed",
+    "unsnooze": "bulkunsnoozed",
+    "archive": "bulkarchived",
+    "restore": "bulkrestored",
+}
 
 
 @router.get("/search.json")
@@ -361,7 +388,7 @@ def bulk_items(
     owner: str = Form(""),
     return_to: str = Form("/items"),
     db: Session = Depends(get_db),
-    user: User = Depends(require_user),
+    user: User = Depends(require_editor),
 ):
     ids = list(dict.fromkeys(ids))[:BULK_MAX]
     if not ids:
@@ -372,8 +399,12 @@ def bulk_items(
         raise AppError(403, "Not allowed", "Deleting items needs an administrator.")
     t = today(request)
     items = [i for i in (repo.get_item(db, n) for n in ids) if i is not None]
-    if action in ("delete", "owner"):  # items kept in step with a source are not edited here
+    if action in ("delete", "owner", "archive", "restore"):  # items kept in step with a source are not edited here
         items = [i for i in items if i.source == c.SOURCE_UI]
+    if action in ("delete", "restore"):  # permanent deletion and restoring only apply to archived items
+        items = [i for i in items if i.archived]
+    elif action == "archive":
+        items = [i for i in items if not i.archived]
     if action == "owner":
         owner = " ".join(owner.split())[:120]
     for item in items:
@@ -387,11 +418,62 @@ def bulk_items(
         elif action == "unsnooze":
             repo.snooze_item(db, item, None)
             audit(db, user, "item.unsnooze", item.name, "bulk")
+        elif action in ("archive", "restore"):
+            repo.set_archived(db, item, action == "archive")
+            audit(db, user, f"item.{action}", item.name, "bulk")
         else:
             repo.set_owner(db, item, owner)
             audit(db, user, "item.update", item.name, f"owner set to {owner or 'none'} (bulk)")
     db.commit()
     return redirect(request, _return_url(return_to, BULK_FLASH.get(action, "bulkowner")))
+
+
+# ------------------------------------------------------- alert history
+
+
+ALERT_PAGE = 30
+
+
+@router.get("/settings/alerts")
+def alerts_page(request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    status = request.query_params.get("status", "")
+    status = status if status in (c.ALERT_SENT, c.ALERT_FAILED) else ""
+    try:
+        page = max(int(request.query_params.get("page", "1")), 1)
+    except ValueError:
+        page = 1
+    rows, total = repo.alert_page(db, status, page, ALERT_PAGE)
+    pages = max((total + ALERT_PAGE - 1) // ALERT_PAGE, 1)
+
+    def url(p: int) -> str:
+        return "/settings/alerts?" + urlencode({**({"status": status} if status else {}), "page": p})
+
+    return render(
+        request,
+        "alerts.html",
+        "Alert history",
+        "settings",
+        rows=rows,
+        total=total,
+        status_filter=status,
+        page=page,
+        pages=pages,
+        prev_url=url(page - 1) if page > 1 else "",
+        next_url=url(page + 1) if page < pages else "",
+    )
+
+
+@router.post("/settings/owner-emails", dependencies=protected)
+def owner_emails_save(
+    request: Request,
+    enabled: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+):
+    repo.set_setting(db, SETTING_OWNER_EMAILS, "1" if enabled else "0")
+    audit(db, user, "settings.owner_emails", "on" if enabled else "off")
+    db.commit()
+    return redirect(request, "/settings?ok=ownermail")
 
 
 # --------------------------------------------------------------- calendar

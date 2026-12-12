@@ -1,23 +1,32 @@
 {% extends "layout.html" %}
 {% block content %}
-<section class="card narrow">
-  <h1>Sign in</h1>
-  {% if error %}<div class="alert alert-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>{{ error }}</div>{% endif %}
-  <form method="post" action="/login">
-    <input type="hidden" name="csrf_token" value="{{ csrf }}">
-    <div class="field">
-      <label for="u">Username</label>
-      <input id="u" name="username" value="{{ username }}" required autocomplete="username" autofocus>
+<div class="auth">
+  {% include "_auth_brand.html" %}
+  <section class="auth-main" aria-labelledby="auth-title">
+    <div class="auth-card">
+      <h1 id="auth-title">Welcome back</h1>
+      <p class="auth-sub">Sign in to see what is expiring.</p>
+      {% if error %}<div class="alert alert-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>{{ error }}</div>{% endif %}
+      <form method="post" action="/login">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <div class="field">
+          <label for="u">Username</label>
+          <input id="u" name="username" value="{{ username }}" required autocomplete="username" autofocus>
+        </div>
+        <div class="field">
+          <label for="pw">Password</label>
+          <div class="pw-wrap">
+            <input id="pw" name="password" type="password" required autocomplete="current-password">
+            <button type="button" class="pw-toggle" data-toggle-password="#pw" aria-label="Show password" aria-pressed="false">Show</button>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-lg">Sign in</button>
+      </form>
+      {% if oidc_name %}
+      <div class="auth-or"><span>or</span></div>
+      <a class="btn btn-lg" href="/auth/oidc/login">Sign in with {{ oidc_name }}</a>
+      {% endif %}
     </div>
-    <div class="field">
-      <label for="pw">Password</label>
-      <input id="pw" name="password" type="password" required autocomplete="current-password">
-    </div>
-    <button type="submit" class="btn btn-primary">Sign in</button>
-  </form>
-  {% if oidc_name %}
-  <hr>
-  <p><a class="btn" href="/auth/oidc/login">Sign in with {{ oidc_name }}</a></p>
-  {% endif %}
-</section>
+  </section>
+</div>
 {% endblock %}

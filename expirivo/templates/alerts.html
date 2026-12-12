@@ -1,0 +1,36 @@
+{% extends "layout.html" %}
+{% block content %}
+{% import "_macros.html" as m %}
+<div class="page-head"><div><h1>Settings</h1><p class="lede">Every alert Expirivo has sent, and every one that failed. Failed alerts are retried on the next run.</p></div></div>
+{{ m.settings_nav("alerts") }}
+<nav class="seg-tabs" aria-label="Filter alerts">
+  <a href="/settings/alerts"{% if not status_filter %} aria-current="true"{% endif %}>All</a>
+  <a href="/settings/alerts?status=sent"{% if status_filter == "sent" %} aria-current="true"{% endif %}>Sent</a>
+  <a href="/settings/alerts?status=failed"{% if status_filter == "failed" %} aria-current="true"{% endif %}>Failed</a>
+</nav>
+<section aria-labelledby="h-al">
+  <h2 id="h-al">Alerts <span class="muted">&middot; {{ total }}</span></h2>
+  {% if not rows %}
+  <div class="empty"><span class="empty-icon">{{ m.icon("empty") }}</span><h3>No alerts yet</h3><p>Alerts appear here after Expirivo sends the first one.</p></div>
+  {% else %}
+  <div class="table-wrap"><table class="stack">
+    <caption class="visually-hidden">Alerts, newest first</caption>
+    <thead><tr><th scope="col">When</th><th scope="col">Item</th><th scope="col">Alert</th><th scope="col">Sent to</th><th scope="col">Result</th></tr></thead>
+    <tbody>
+    {% for a, name in rows %}<tr>
+      <th scope="row">{{ a.sent_at|fmt_time }}</th>
+      <td data-label="Item"><a href="/items/{{ a.item_id }}">{{ name }}</a><span class="sub">expires {{ a.expiry_date|iso_date }}</span></td>
+      <td data-label="Alert">{{ a.threshold|thr_label }}</td>
+      <td data-label="Sent to">{{ a.channel.name }}{% if a.recipient %}<span class="sub">{{ a.recipient }}</span>{% endif %}</td>
+      <td data-label="Result">{% if a.status == "sent" %}<span class="result-ok">Sent</span>{% else %}<span class="result-fail">Failed</span> <span class="sub">attempt {{ a.attempts }}{% if a.error %}: {{ a.error }}{% endif %}</span>{% endif %}</td>
+    </tr>{% endfor %}
+    </tbody>
+  </table></div>
+  <nav class="pager" aria-label="Pagination">
+    {% if prev_url %}<a class="btn" href="{{ prev_url }}">Newer</a>{% else %}<span class="btn btn-disabled" aria-disabled="true">Newer</span>{% endif %}
+    <span class="muted pager-note">Page {{ page }} of {{ pages }}</span>
+    {% if next_url %}<a class="btn" href="{{ next_url }}">Older</a>{% else %}<span class="btn btn-disabled" aria-disabled="true">Older</span>{% endif %}
+  </nav>
+  {% endif %}
+</section>
+{% endblock %}

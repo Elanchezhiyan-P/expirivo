@@ -5,6 +5,9 @@
 <section class="card">
   <p>If you lose your phone, each of these codes signs you in once. They are shown only now, so store them in a password manager.</p>
   <ul class="codes">{% for code in codes %}<li><code>{{ code }}</code></li>{% endfor %}</ul>
-  <p><a class="btn btn-primary" href="/account">I have saved them</a></p>
+  <p class="actions">
+    <button type="button" class="btn" data-download="expirivo-recovery-codes.txt" data-download-target=".codes code" data-download-header="Expirivo recovery codes. Each code signs you in once. Keep this file somewhere safe.">Download as text file</button>
+    <a class="btn btn-primary" href="/account">I have saved them</a>
+  </p>
 </section>
 {% endblock %}
