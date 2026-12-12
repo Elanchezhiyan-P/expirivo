@@ -30,11 +30,22 @@ CSRF_COOKIE = "__Host-expirivo_csrf"
 OIDC_COOKIE = "__Host-expirivo_oidc"
 
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
     "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 )
+
+
+def _asset_version() -> str:
+    """Changes whenever a static file changes, so browsers never keep a stale stylesheet or script."""
+    files = [p for p in STATIC_DIR.rglob("*") if p.is_file()] if STATIC_DIR.is_dir() else []
+    newest = max((p.stat().st_mtime_ns for p in files), default=0)
+    return f"{__version__}-{newest // 1_000_000_000:x}"
+
+
+ASSET_VERSION = _asset_version()
 
 FLASH = {
     "created": "Item created.",
@@ -49,6 +60,25 @@ FLASH = {
     "probedel": "Target removed.",
     "tokendel": "Token revoked.",
     "loggedout": "You have been signed out.",
+    "profile": "Profile saved.",
+    "renewed": "Item renewed.",
+    "snoozed": "Alerts snoozed.",
+    "unsnoozed": "Snooze removed.",
+    "imported": "Items imported.",
+    "digest": "Digest settings saved.",
+    "feed": "Calendar link created.",
+    "bulkdeleted": "Selected items deleted.",
+    "bulksnoozed": "Selected items snoozed.",
+    "bulkunsnoozed": "Snooze removed from the selected items.",
+    "bulkowner": "Owner updated on the selected items.",
+    "bulknone": "Select at least one item first.",
+    "feeddeleted": "Calendar link deleted. Subscriptions using it stop updating.",
+    "sessionrev": "Session signed out.",
+    "filtersaved": "Filter saved.",
+    "filterdel": "Filter removed.",
+    "twofaoff": "Two-factor sign-in turned off.",
+    "twofareset": "Two-factor sign-in reset for that user.",
+    "pwchanged": "Password changed. Your other sessions were signed out.",
 }
 
 
@@ -134,6 +164,7 @@ def page_context(request: Request, /, title: str = "", active: str = "", **data:
         "csrf": getattr(request.state, "csrf", ""),
         "flash": FLASH.get(ok, ""),
         "version": __version__,
+        "asset_v": ASSET_VERSION,
         **data,
     }
 
@@ -159,6 +190,11 @@ def error_response(request: Request, status: int, heading: str, message: str) ->
 
 
 # ------------------------------------------------------------ dependencies
+
+
+def audit(db: Session, user: User | None, action: str, target: str = "", detail: str = "") -> None:
+    """Record who did what. Never pass secret values in target or detail."""
+    repo.add_audit(db, user.username if user else "", action, target, detail)
 
 
 def get_db(request: Request):  # noqa: ANN201

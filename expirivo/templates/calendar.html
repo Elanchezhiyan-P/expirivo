@@ -1,0 +1,28 @@
+{% extends "layout.html" %}
+{% block content %}
+{% import "_macros.html" as m %}
+<div class="page-head"><h1>Settings</h1></div>
+{{ m.settings_nav("calendar") }}
+<section class="card" aria-labelledby="h-cal">
+  <h2 id="h-cal">Calendar feed</h2>
+  <p>Subscribe in Outlook, Google Calendar or Apple Calendar to see every expiry date as an all-day event. The link is private: anyone who has it can read item names, owners and dates.</p>
+  {% if feed_url %}
+  <div class="field">
+    <label for="feed-url">Subscription link (iCalendar)</label>
+    <input id="feed-url" value="{{ feed_url }}" readonly data-select-all>
+  </div>
+  {% else %}
+  <p class="muted">No link has been created yet.</p>
+  {% endif %}
+  <form method="post" action="/settings/calendar" data-confirm="{% if feed_url %}Create a new link? The old link stops working.{% else %}Create a calendar link?{% endif %}">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <button type="submit" class="btn btn-primary">{% if feed_url %}Create a new link{% else %}Create link{% endif %}</button>
+  </form>
+  {% if feed_url %}
+  <form method="post" action="/settings/calendar/delete" data-confirm="Delete the calendar link? Calendars that use it stop updating." class="inline-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <button type="submit" class="btn btn-danger">Delete link</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,119 @@
+{% extends "layout.html" %}
+{% block content %}
+{% import "_macros.html" as m %}
+<div class="page-head">
+  <div>
+    <h1>Account</h1>
+    <p class="lede">Signed in as <strong>{{ user.username }}</strong> &middot; {% if user.is_admin %}Administrator{% else %}User{% endif %}</p>
+  </div>
+</div>
+
+<div class="settings-grid">
+<section class="card" aria-labelledby="h-look">
+  <h2 id="h-look">Appearance</h2>
+  <p class="muted">Pick how Expirivo looks on this device. The choice is saved in this browser only.</p>
+  <div class="field">
+    <label for="skin-select">Style</label>
+    <select id="skin-select">
+      <option value="vault">Vault: calm and professional (default)</option>
+      <option value="sunrise">Sunrise: colourful</option>
+    </select>
+  </div>
+</section>
+
+<section class="card" aria-labelledby="h-profile">
+  <h2 id="h-profile">Profile</h2>
+  <form method="post" action="/account/profile" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="field">
+      <label for="a-user">Username</label>
+      <input id="a-user" value="{{ user.username }}" readonly aria-describedby="h-user">
+      <p id="h-user" class="hint">Only an administrator can rename accounts.</p>
+    </div>
+    <div class="field{{ ' has-error' if profile_errors.email }}">
+      <label for="a-email">Email</label>
+      <input id="a-email" name="email" type="email" value="{{ email_value }}" autocomplete="email"{% if not email_editable %} readonly{% endif %} aria-describedby="h-email e-email">
+      <p id="h-email" class="hint">{% if email_editable %}Optional. Used to identify you, not for alerts: alerts go to the channels in Settings.{% else %}Set by an administrator because it links your account to single sign-on.{% endif %}</p>
+      <div id="e-email">{{ m.field_error(profile_errors.email) }}</div>
+    </div>
+    {% if email_editable %}<button type="submit" class="btn btn-primary">Save profile</button>{% endif %}
+  </form>
+</section>
+
+<section class="card" aria-labelledby="h-password">
+  <h2 id="h-password">Password</h2>
+  {% if not has_password %}
+  <p class="muted">This account signs in through single sign-on, so there is no local password to change.</p>
+  {% else %}
+  <form method="post" action="/account/password" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="field{{ ' has-error' if password_errors.current_password }}">
+      <label for="p-cur">Current password</label>
+      <input id="p-cur" name="current_password" type="password" required autocomplete="current-password" aria-describedby="e-cur">
+      <div id="e-cur">{{ m.field_error(password_errors.current_password) }}</div>
+    </div>
+    <div class="field{{ ' has-error' if password_errors.password }}">
+      <label for="p-new">New password</label>
+      <input id="p-new" name="password" type="password" required autocomplete="new-password" aria-describedby="h-new e-new">
+      <p id="h-new" class="hint">At least 12 characters. Changing it signs you out on your other devices.</p>
+      <div id="e-new">{{ m.field_error(password_errors.password) }}</div>
+    </div>
+    <div class="field{{ ' has-error' if password_errors.confirm }}">
+      <label for="p-conf">Confirm new password</label>
+      <input id="p-conf" name="confirm" type="password" required autocomplete="new-password" aria-describedby="e-conf">
+      <div id="e-conf">{{ m.field_error(password_errors.confirm) }}</div>
+    </div>
+    <button type="submit" class="btn btn-primary">Change password</button>
+  </form>
+  {% endif %}
+</section>
+<section class="card" aria-labelledby="h-2fa">
+  <h2 id="h-2fa">Two-factor sign-in</h2>
+  {% if not has_password %}
+  <p class="muted">This account signs in through single sign-on, so two-factor sign-in is handled by your identity provider.</p>
+  {% elif totp_enabled %}
+  <p><span class="badge badge-healthy"><span class="badge-icon" aria-hidden="true"></span>On</span> A code from your authenticator app is needed at sign-in. {{ recovery_left }} recovery code{{ "s" if recovery_left != 1 }} left.</p>
+  <form method="post" action="/account/2fa/disable" class="inline-form" data-confirm="Turn off two-factor sign-in?">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="field">
+      <label for="tf-pw">Current password</label>
+      <input id="tf-pw" name="current_password" type="password" required autocomplete="current-password">
+    </div>
+    <button type="submit" class="btn btn-danger">Turn off</button>
+  </form>
+  {% else %}
+  <p>Add a second step to signing in: a 6-digit code from an authenticator app on your phone.</p>
+  <form method="post" action="/account/2fa/start">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <button type="submit" class="btn btn-primary">{% if totp_pending %}Continue setup{% else %}Set up{% endif %}</button>
+  </form>
+  {% endif %}
+</section>
+
+</div>
+<section class="card" aria-labelledby="h-sess">
+  <h2 id="h-sess">Where you are signed in</h2>
+  <ul class="sessions">
+    {% for s in sessions %}
+    <li>
+      <div>
+        <strong>{{ s.device }}</strong>{% if s.current %} <span class="badge badge-healthy">This device</span>{% endif %}
+        <span class="sub">{% if s.ip %}{{ s.ip }} &middot; {% endif %}signed in {{ s.started|fmt_time }}</span>
+      </div>
+      {% if not s.current %}
+      <form method="post" action="/account/sessions/{{ s.id }}/revoke" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <button type="submit" class="btn btn-danger">Sign out</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% if sessions|length > 1 %}
+  <form method="post" action="/account/sessions/revoke-others" data-confirm="Sign out everywhere except this device?">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <button type="submit" class="btn">Sign out all other devices</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

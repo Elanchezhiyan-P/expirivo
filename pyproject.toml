@@ -23,6 +23,7 @@ dependencies = [
     "httpx>=0.29",               # outbound HTTP (webhooks, RDAP, Entra, OIDC)
     "pyyaml>=6.0.2",             # config file and inventory
     "a2wsgi>=1.10",              # ASGI to WSGI bridge for cPanel / Passenger hosting
+    "segno>=1.6",                # QR code (pure Python) for the two-factor setup page
 ]
 
 [project.optional-dependencies]
@@ -35,7 +36,7 @@ expirivo = "expirivo.cli:main"
 include = ["expirivo*"]
 
 [tool.setuptools.package-data]
-expirivo = ["templates/*.html", "static/*", "migrations/*.ini", "migrations/*.py", "migrations/versions/*.py"]
+expirivo = ["templates/*.html", "static/*", "static/fonts/*", "migrations/*.ini", "migrations/*.py", "migrations/versions/*.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,30 +1,30 @@
 {% extends "layout.html" %}
 {% block content %}
 {% import "_macros.html" as m %}
-<div class="page-head"><h1>Settings</h1></div>
+<div class="page-head"><div><h1>Settings</h1><p class="lede">{{ k.blurb }}</p></div></div>
 {{ m.settings_nav(k.nav) }}
-<p>{{ k.blurb }}</p>
 <div class="alert alert-info" role="note"><span class="alert-icon" aria-hidden="true"></span>{{ k.notice }}</div>
 
+<div class="split">
 <section aria-labelledby="h-list">
-  <div class="page-head">
+  <div class="card-head">
     <h2 id="h-list">{{ k.title }}</h2>
     {% if targets %}<form method="post" action="{{ k.path }}/refresh" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="btn">Check all now</button></form>{% endif %}
 
   </div>
   {% if not targets %}
-  <div class="empty"><h3>Nothing here yet</h3><p>{{ k.empty }}</p></div>
+  <div class="empty"><span class="empty-icon">{{ m.icon("empty") }}</span><h3>Nothing here yet</h3><p>{{ k.empty }}</p></div>
   {% else %}
-  <div class="table-wrap"><table>
+  <div class="table-wrap"><table class="stack">
     <caption class="visually-hidden">{{ k.title }}</caption>
     <thead><tr><th scope="col">Target</th><th scope="col">Owner</th><th scope="col">Last check</th><th scope="col">Result</th><th scope="col">Actions</th></tr></thead>
     <tbody>
     {% for t in targets %}<tr>
       <th scope="row">{{ t.value }}</th>
-      <td>{% if t.owner %}{{ t.owner }}{% else %}<span class="muted">-</span>{% endif %}</td>
-      <td>{% if not t.last_checked %}<span class="muted">not yet</span>{% else %}{{ t.last_checked|fmt_time }}{% endif %}</td>
-      <td>{% if not t.last_checked %}-{% elif t.last_error %}<span class="result-fail">Failed: {{ t.last_error }}</span>{% else %}<span class="result-ok">OK</span>{% endif %}</td>
-      <td><form method="post" action="{{ k.path }}/{{ t.id }}/delete" class="inline" data-confirm="Remove this target?">
+      <td data-label="Owner">{% if t.owner %}{{ t.owner }}{% else %}<span class="muted">-</span>{% endif %}</td>
+      <td data-label="Last check">{% if not t.last_checked %}<span class="muted">not yet</span>{% else %}{{ t.last_checked|fmt_time }}{% endif %}</td>
+      <td data-label="Result">{% if not t.last_checked %}-{% elif t.last_error %}<span class="result-fail">Failed: {{ t.last_error }}</span>{% else %}<span class="result-ok">OK</span>{% endif %}</td>
+      <td class="cell-actions" data-label="Actions"><form method="post" action="{{ k.path }}/{{ t.id }}/delete" class="inline" data-confirm="Remove this target?">
         <input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="btn btn-danger">Remove</button></form></td>
     </tr>{% endfor %}
     </tbody>
@@ -32,8 +32,9 @@
   {% endif %}
 </section>
 
-<section class="card" aria-labelledby="h-add">
+<section class="card split-side" aria-labelledby="h-add">
   <h2 id="h-add">Add a target</h2>
+  <p class="desc">Expirivo checks it on every run and creates an item for you.</p>
   <form method="post" action="{{ k.path }}" novalidate>
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <div class="field{{ ' has-error' if form.errors.value }}">
@@ -54,4 +55,5 @@
     <button type="submit" class="btn btn-primary">Add target</button>
   </form>
 </section>
+</div>
 {% endblock %}

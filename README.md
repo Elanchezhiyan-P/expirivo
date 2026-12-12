@@ -48,7 +48,7 @@ copy .env.example .env
 python -m expirivo serve
 ```
 
-Open <http://localhost:8080>, create the administrator account, then:
+Open <http://localhost:8000>, create the administrator account, then:
 
 1. **Settings > Add webhook** (Slack, Teams, any JSON endpoint) or **Add SMTP**, and press **Send test**.
 2. **Add item** for each thing that expires.
@@ -80,7 +80,7 @@ Environment variables, plus an optional YAML file (`--config` or `EXPIRIVO_CONFI
 |---|---|---|
 | `EXPIRIVO_MASTER_KEY` / `EXPIRIVO_MASTER_KEY_FILE` | required | 32-byte base64 key that encrypts saved secrets. `serve` refuses to start without it. |
 | `EXPIRIVO_DATABASE_URL` | required | PostgreSQL URL, for example `postgresql://user:pass@localhost:5432/expirivo` |
-| `EXPIRIVO_HOST`, `EXPIRIVO_PORT` | `127.0.0.1`, `8080` | Listen address (use `0.0.0.0` in a container) |
+| `EXPIRIVO_HOST`, `EXPIRIVO_PORT` | `127.0.0.1`, `8000` | Listen address (use `0.0.0.0` in a container) |
 | `EXPIRIVO_TZ` | `UTC` | Time zone that defines "today" |
 | `EXPIRIVO_SCHEDULER_INTERVAL` | `15m` | How often items are evaluated (minimum `1m`) |
 | `EXPIRIVO_BASE_URL` | empty | Public URL, used for links inside alerts |
@@ -111,6 +111,10 @@ It uses the same database and the same "fire once" records as `serve`, so runnin
 - [Item sources](docs/sources.md): YAML inventory, TLS probe, RDAP domains, Entra ID.
 - [JSON API](docs/api.md) with bearer tokens, for dashboards and automation.
 - [Single sign-on](docs/oidc.md).
+- Calendar feed (Settings > Calendar) for Outlook, Google or Apple Calendar, and a weekly digest message.
+- CSV import and export of items.
+- Two-factor sign-in with an authenticator app (Account page).
+- [Backup, restore and upgrades](docs/backup.md).
 
 
 ## How alerts work

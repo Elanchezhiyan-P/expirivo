@@ -4,6 +4,23 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added
+
+- Renew button on items (keeps a renewal history), snooze for alerts, and an audit log of who changed what.
+- Two-factor sign-in (TOTP authenticator app, QR code, single-use recovery codes); admins can reset a user's two-factor.
+- Account page lists signed-in devices and can sign out the others.
+- CSV import (all-or-nothing, duplicates skipped) and CSV export that follows the current filters.
+- Private calendar feed (iCalendar) of every expiry date, and a weekly digest message.
+- Notification channels can be limited to certain item owners.
+- Saved filters, sortable columns, quick date buttons and tag suggestions in the item dialog, a shorter dialog with a "More options" section, and keyboard shortcuts (n, /, g d, g i).
+- Health page (scheduler, channel deliveries, failed alerts, probe errors) and docs/backup.md.
+- Account page: users can edit their email and change their own password (other sessions are signed out; email is read-only when single sign-on is enabled).
+- Optional Cc and Bcc addresses on SMTP notification channels. Bcc addresses are sent in the envelope only.
+- Responsive redesign: icon rail on tablets, top bar plus bottom tab bar on phones, bottom-sheet dialogs, stacked cards for every table.
+- New look: a calm "Vault" skin by default and a colourful "Sunrise" skin (Account > Appearance), vendored Plus Jakarta Sans, greeting card and charts on the dashboard, date stamps and Renew and Edit buttons on every item row, a resizable sidebar and an account menu.
+- Command palette (Ctrl K) to search items and jump to any page, bulk actions on the item list (snooze, set owner, delete), and toast messages with a progress bar.
+- Redesigned Settings pages (cards, split layouts, channel list), a visual type picker in the item dialog, and timelines on the item detail page.
+
 ### Changed
 
 - Rewrote the application in Python (FastAPI, SQLAlchemy, Alembic) with PostgreSQL as the database, replacing the Go and SQLite implementation. Features, UI, security model and alert semantics are unchanged.

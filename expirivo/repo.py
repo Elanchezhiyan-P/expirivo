@@ -14,10 +14,13 @@ from .engine import STATUSES, Status, status_bounds
 from .models import (
     Alert,
     ApiToken,
+    AuditEntry,
     Channel,
     Identity,
     Item,
     ItemTag,
+    Renewal,
+    SavedFilter,
     Setting,
     Target,
     User,
@@ -111,14 +114,36 @@ def set_user_disabled(db: Session, user: User, disabled: bool) -> None:
 # ---------------------------------------------------------------- sessions
 
 
-def create_session(db: Session, token_hash: str, user_id: int, ttl_seconds: int) -> None:
+def create_session(
+    db: Session, token_hash: str, user_id: int, ttl_seconds: int, *, ip: str = "", user_agent: str = ""
+) -> None:
     now = _now()
     db.add(
         UserSession(
-            token_hash=token_hash, user_id=user_id, created_at=now, expires_at=now + timedelta(seconds=ttl_seconds)
+            token_hash=token_hash,
+            user_id=user_id,
+            created_at=now,
+            expires_at=now + timedelta(seconds=ttl_seconds),
+            ip=ip[:64],
+            user_agent=user_agent[:200],
         )
     )
     db.flush()
+
+
+def list_user_sessions(db: Session, user_id: int) -> list[UserSession]:
+    stmt = (
+        select(UserSession)
+        .where(UserSession.user_id == user_id, UserSession.expires_at > _now())
+        .order_by(UserSession.created_at.desc())
+    )
+    return list(db.scalars(stmt))
+
+
+def delete_user_session_by_id(db: Session, user_id: int, session_id: str) -> bool:
+    """Revoke one of a user's own sessions. session_id is the stored token hash (never the cookie value)."""
+    res = db.execute(delete(UserSession).where(UserSession.user_id == user_id, UserSession.token_hash == session_id))
+    return bool(res.rowcount)
 
 
 def get_session_user(db: Session, token_hash: str) -> User | None:
@@ -135,6 +160,17 @@ def delete_session(db: Session, token_hash: str) -> None:
 
 def delete_user_sessions(db: Session, user_id: int) -> None:
     db.execute(delete(UserSession).where(UserSession.user_id == user_id))
+
+
+def delete_other_sessions(db: Session, user_id: int, keep_token_hash: str) -> None:
+    """Sign a user out everywhere except the session identified by keep_token_hash."""
+    db.execute(delete(UserSession).where(UserSession.user_id == user_id, UserSession.token_hash != keep_token_hash))
+
+
+def email_in_use(db: Session, email: str, exclude_user_id: int) -> bool:
+    """True when another user already has this email (case-insensitive)."""
+    stmt = select(User.id).where(User.email != "", func.lower(User.email) == email.lower(), User.id != exclude_user_id)
+    return db.scalars(stmt).first() is not None
 
 
 def purge_expired_sessions(db: Session) -> None:
@@ -262,7 +298,10 @@ _ORDER = {
     "-expiry": (Item.expiry_date.desc(), Item.id.desc()),
     "name": (func.lower(Item.name).asc(), Item.id.asc()),
     "-name": (func.lower(Item.name).desc(), Item.id.desc()),
+    "owner": (func.lower(Item.owner).asc(), Item.expiry_date.asc(), Item.id.asc()),
+    "-owner": (func.lower(Item.owner).desc(), Item.expiry_date.asc(), Item.id.asc()),
 }
+SORTS = tuple(_ORDER)
 
 
 def list_items(db: Session, f: ListFilter) -> tuple[list[Item], int]:
@@ -287,6 +326,39 @@ def status_counts(db: Session, today: date) -> dict[Status, int]:
             or 0
         )
     return out
+
+
+def expiry_summary(db: Session, today: date, months: int = 6) -> dict:
+    """Counts for the dashboard: items per calendar month for the next ``months`` months, and per type."""
+    buckets = [0] * months
+    earlier = later = 0
+    types: dict[str, int] = {}
+    for d, t in db.execute(select(Item.expiry_date, Item.type)).all():
+        types[t] = types.get(t, 0) + 1
+        idx = (d.year - today.year) * 12 + d.month - today.month
+        if idx < 0:
+            earlier += 1
+        elif idx >= months:
+            later += 1
+        else:
+            buckets[idx] += 1
+    labels = []
+    for i in range(months):
+        total = today.year * 12 + today.month - 1 + i
+        y, m = divmod(total, 12)
+        labels.append(date(y, m + 1, 1))
+    return {
+        "months": list(zip(labels, buckets, strict=True)),
+        "earlier": earlier,
+        "later": later,
+        "types": sorted(types.items(), key=lambda kv: (-kv[1], kv[0])),
+    }
+
+
+def set_owner(db: Session, item: Item, owner: str) -> None:
+    item.owner = owner
+    item.updated_at = _now()
+    db.flush()
 
 
 def facets(db: Session) -> tuple[list[str], list[str]]:
@@ -529,3 +601,136 @@ def list_api_tokens(db: Session) -> list[ApiToken]:
 
 def delete_api_token(db: Session, token_id: int) -> None:
     db.execute(delete(ApiToken).where(ApiToken.id == token_id))
+
+
+# ----------------------------------------------------------- renew, snooze
+
+
+def renew_item(db: Session, item: Item, new_expiry: date, by: str) -> Renewal:
+    """Move the expiry date and keep the old one in the renewal history. A renewal ends any snooze."""
+    row = Renewal(item_id=item.id, old_expiry=item.expiry_date, new_expiry=new_expiry, renewed_by=by[:64])
+    db.add(row)
+    item.expiry_date = new_expiry
+    item.snoozed_until = None
+    item.updated_at = _now()
+    db.flush()
+    return row
+
+
+def list_renewals(db: Session, item_id: int) -> list[Renewal]:
+    return list(db.scalars(select(Renewal).where(Renewal.item_id == item_id).order_by(Renewal.id.desc())))
+
+
+def snooze_item(db: Session, item: Item, until: date | None) -> None:
+    item.snoozed_until = until
+    item.updated_at = _now()
+    db.flush()
+
+
+# --------------------------------------------------------------- audit log
+
+
+def add_audit(db: Session, actor: str, action: str, target: str = "", detail: str = "") -> None:
+    db.add(AuditEntry(actor=actor[:64], action=action[:40], target=target[:200], detail=detail[:2000]))
+    db.flush()
+
+
+def list_audit(db: Session, limit: int, offset: int = 0) -> tuple[list[AuditEntry], int]:
+    total = db.scalar(select(func.count()).select_from(AuditEntry)) or 0
+    stmt = select(AuditEntry).order_by(AuditEntry.id.desc()).limit(limit).offset(offset)
+    return list(db.scalars(stmt)), total
+
+
+# ----------------------------------------------------------- saved filters
+
+
+def list_saved_filters(db: Session, user_id: int) -> list[SavedFilter]:
+    return list(
+        db.scalars(select(SavedFilter).where(SavedFilter.user_id == user_id).order_by(func.lower(SavedFilter.name)))
+    )
+
+
+def save_filter(db: Session, user_id: int, name: str, query: str) -> SavedFilter:
+    row = db.scalar(select(SavedFilter).where(SavedFilter.user_id == user_id, SavedFilter.name == name))
+    if row:
+        row.query = query
+    else:
+        row = SavedFilter(user_id=user_id, name=name, query=query)
+        db.add(row)
+    db.flush()
+    return row
+
+
+def delete_saved_filter(db: Session, user_id: int, filter_id: int) -> bool:
+    res = db.execute(delete(SavedFilter).where(SavedFilter.user_id == user_id, SavedFilter.id == filter_id))
+    return bool(res.rowcount)
+
+
+# ---------------------------------------------------------------- two-factor
+
+
+def set_totp(db: Session, user: User, secret_enc: str, enabled: bool, last_step: int = 0) -> None:
+    user.totp_secret_enc, user.totp_enabled, user.totp_last_step = secret_enc, enabled, last_step
+    db.flush()
+
+
+# ----------------------------------------------- pending two-factor logins
+
+PENDING_2FA = "p2fa:"  # settings.key is 64 characters: prefix plus 40 hex characters of the token hash
+
+
+def start_pending_2fa(db: Session, token_hash: str, user_id: int, expires_ts: float) -> None:
+    set_setting(db, PENDING_2FA + token_hash[:40], f"{user_id}|{int(expires_ts)}")
+
+
+def get_pending_2fa(db: Session, token_hash: str, now_ts: float) -> int | None:
+    raw = get_setting(db, PENDING_2FA + token_hash[:40])
+    try:
+        user_id, expires = raw.split("|")
+        return int(user_id) if int(expires) > now_ts else None
+    except ValueError:
+        return None
+
+
+def end_pending_2fa(db: Session, token_hash: str) -> None:
+    db.execute(delete(Setting).where(Setting.key == PENDING_2FA + token_hash[:40]))
+
+
+def purge_pending_2fa(db: Session, now_ts: float) -> None:
+    for row in list(db.scalars(select(Setting).where(Setting.key.like(PENDING_2FA + "%")))):
+        try:
+            if int(row.value.split("|")[1]) <= now_ts:
+                db.delete(row)
+        except (IndexError, ValueError):
+            db.delete(row)
+
+
+RECOVERY = "recovery:"
+
+
+def set_recovery_hashes(db: Session, user_id: int, hashes: list[str]) -> None:
+    set_setting(db, f"{RECOVERY}{user_id}", "\n".join(hashes))
+
+
+def get_recovery_hashes(db: Session, user_id: int) -> list[str]:
+    return [h for h in get_setting(db, f"{RECOVERY}{user_id}").split("\n") if h]
+
+
+# ------------------------------------------------------------------ health
+
+
+def channel_last_alerts(db: Session) -> dict[int, Alert]:
+    """The most recent alert row for each channel."""
+    out: dict[int, Alert] = {}
+    for a in db.scalars(select(Alert).order_by(Alert.sent_at.asc(), Alert.id.asc())):
+        out[a.channel_id] = a
+    return out
+
+
+def recent_failed_alerts(db: Session, limit: int = 10) -> list[Alert]:
+    stmt = select(Alert).where(Alert.status == c.ALERT_FAILED).order_by(Alert.sent_at.desc()).limit(limit)
+    return list(db.scalars(stmt))
+
+
+def targets_with_errors(db: Session) -> list[Target]:
+    return list(db.scalars(select(Target).where(Target.last_error != "").order_by(Target.id)))

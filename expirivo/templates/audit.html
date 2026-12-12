@@ -1,0 +1,31 @@
+{% extends "layout.html" %}
+{% block content %}
+{% import "_macros.html" as m %}
+<div class="page-head"><div><h1>Settings</h1><p class="lede">A record of who changed what, newest first.</p></div></div>
+{{ m.settings_nav("audit") }}
+<section aria-labelledby="h-audit">
+  <h2 id="h-audit">Audit log <span class="muted">&middot; {{ total }} entr{{ "ies" if total != 1 else "y" }}</span></h2>
+  {% if not rows %}
+  <div class="empty"><p>Nothing has been recorded yet.</p></div>
+  {% else %}
+  <div class="table-wrap"><table class="stack">
+    <caption class="visually-hidden">Recorded actions, newest first</caption>
+    <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Action</th><th scope="col">Target</th><th scope="col">Detail</th></tr></thead>
+    <tbody>
+    {% for r in rows %}<tr>
+      <th scope="row">{{ r.at|fmt_time }}</th>
+      <td data-label="Who">{{ r.actor or "-" }}</td>
+      <td data-label="Action"><code>{{ r.action }}</code></td>
+      <td data-label="Target">{{ r.target or "-" }}</td>
+      <td data-label="Detail">{{ r.detail or "-" }}</td>
+    </tr>{% endfor %}
+    </tbody>
+  </table></div>
+  <nav class="pager" aria-label="Pagination">
+    {% if prev_url %}<a class="btn" href="{{ prev_url }}">Newer</a>{% else %}<span class="btn btn-disabled" aria-disabled="true">Newer</span>{% endif %}
+    <span class="muted pager-note">Page {{ page }} of {{ pages }}</span>
+    {% if next_url %}<a class="btn" href="{{ next_url }}">Older</a>{% else %}<span class="btn btn-disabled" aria-disabled="true">Older</span>{% endif %}
+  </nav>
+  {% endif %}
+</section>
+{% endblock %}

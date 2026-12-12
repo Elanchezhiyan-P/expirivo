@@ -7,7 +7,7 @@ from expirivo.config import ConfigError, load_config, load_dotenv, parse_duratio
 
 def test_defaults():
     c = load_config(env={})
-    assert (c.host, c.port, c.scheduler_interval, c.tz) == ("127.0.0.1", 8080, 900, "UTC")
+    assert (c.host, c.port, c.scheduler_interval, c.tz) == ("127.0.0.1", 8000, 900, "UTC")
     assert c.zone.key == "UTC"
 
 

@@ -123,7 +123,8 @@ def test_dashboard_status_and_navigation(admin, factory):
     soon = date(2026, 6, 15) + timedelta(days=3)  # the test clock is fixed at 2026-06-15
     admin.post("/items", {**ITEM, "name": "soon", "expiry_date": soon.isoformat()})
     page = admin.get("/").text
-    assert "1 item tracked" in page and "Due within 7 days" in page
+    assert "1 item needs you soon" in page and "1 due within 7 days" in page and "Due within 7 days" in page
+    assert "Up next" in page and "Renew" in page and "Good " in page
     assert 'href="/settings"' in page  # admins see the settings link
 
 
@@ -153,3 +154,36 @@ def test_passenger_entry_point_is_importable_and_wsgi():
     src = Path(__file__).resolve().parent.parent / "passenger_wsgi.py"
     assert "from expirivo.wsgi import application" in src.read_text(encoding="utf-8")
     assert importlib.util.find_spec("a2wsgi") is not None
+
+
+SMTP_FORM = {
+    "kind": "smtp",
+    "name": "mail",
+    "enabled": "on",
+    "host": "smtp.example.com",
+    "port": "587",
+    "security": "starttls",
+    "username": "",
+    "from_addr": "Expirivo <alerts@example.com>",
+    "to": "ops@example.com",
+    "cc": "lead@example.com",
+    "bcc": "audit@example.com",
+    "password": "",
+}
+
+
+def test_smtp_channel_saves_cc_and_bcc(admin, factory):
+    assert admin.post("/settings/channels", SMTP_FORM).status_code == 303
+    with factory() as db:
+        ch = repo.list_channels(db)[0]
+        assert ch.config["cc"] == "lead@example.com" and ch.config["bcc"] == "audit@example.com"
+        cid = ch.id
+    edit = admin.get(f"/settings/channels/{cid}/edit").text
+    assert "lead@example.com" in edit and "audit@example.com" in edit
+
+
+def test_smtp_channel_rejects_bad_cc_and_bcc(admin):
+    r = admin.post("/settings/channels", {**SMTP_FORM, "cc": "nope", "bcc": "also nope"})
+    assert r.status_code == 422 and r.text.count("invalid address") == 2
+    ok = admin.post("/settings/channels", {**SMTP_FORM, "cc": "", "bcc": ""})
+    assert ok.status_code == 303  # both are optional

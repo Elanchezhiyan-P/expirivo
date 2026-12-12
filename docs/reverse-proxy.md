@@ -1,6 +1,6 @@
 # Reverse proxy
 
-Session cookies are `Secure`, so the browser must reach Expirivo over HTTPS. Terminate TLS at a proxy and forward to `127.0.0.1:8080`, then set:
+Session cookies are `Secure`, so the browser must reach Expirivo over HTTPS. Terminate TLS at a proxy and forward to `127.0.0.1:8000`, then set:
 
 ```sh
 EXPIRIVO_TRUST_PROXY=true
@@ -13,7 +13,7 @@ EXPIRIVO_BASE_URL=https://expirivo.example.com
 
 ```
 expirivo.example.com {
-    reverse_proxy 127.0.0.1:8080
+    reverse_proxy 127.0.0.1:8000
 }
 ```
 
@@ -31,7 +31,7 @@ server {
     ssl_protocols TLSv1.3;
 
     location / {
-        proxy_pass http://127.0.0.1:8080;
+        proxy_pass http://127.0.0.1:8000;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;   # overwrite, do not append client-supplied values
         proxy_set_header X-Forwarded-Proto $scheme;

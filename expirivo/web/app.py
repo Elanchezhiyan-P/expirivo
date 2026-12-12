@@ -19,7 +19,7 @@ from ..oidc import OidcConfig, Provider
 from ..scheduler import Scheduler
 from ..secretbox import Box
 from ..security import Limiter, PasswordHasher
-from . import api, oidc_routes, ui
+from . import api, extra, oidc_routes, ui
 from .core import AppError, Gate, RedirectTo, SecurityMiddleware, error_response, redirect
 
 log = logging.getLogger("expirivo.web")
@@ -108,6 +108,7 @@ def create_app(
     app.mount("/static", CachedStatic(directory=STATIC_DIR), name="static")
     app.include_router(api.router)
     app.include_router(oidc_routes.router)
+    app.include_router(extra.router)
     app.include_router(ui.router)
     return app
 

@@ -56,7 +56,25 @@
     <p id="h-to" class="hint">Comma separated email addresses.</p>
     <div id="e-to">{{ m.field_error(form.errors.to) }}</div>
   </div>
+  <div class="field{{ ' has-error' if form.errors.cc }}">
+    <label for="c-cc">Cc (optional)</label>
+    <input id="c-cc" name="cc" value="{{ form.cc }}" aria-describedby="h-cc e-cc">
+    <p id="h-cc" class="hint">Comma separated. Everyone can see these addresses.</p>
+    <div id="e-cc">{{ m.field_error(form.errors.cc) }}</div>
+  </div>
+  <div class="field{{ ' has-error' if form.errors.bcc }}">
+    <label for="c-bcc">Bcc (optional)</label>
+    <input id="c-bcc" name="bcc" value="{{ form.bcc }}" aria-describedby="h-bcc e-bcc">
+    <p id="h-bcc" class="hint">Comma separated. These addresses receive a copy but are hidden from the other recipients.</p>
+    <div id="e-bcc">{{ m.field_error(form.errors.bcc) }}</div>
+  </div>
   {% endif %}
+  <div class="field{{ ' has-error' if form.errors.owners }}">
+    <label for="c-owners">Only these owners (optional)</label>
+    <input id="c-owners" name="owners" value="{{ form.owners }}" aria-describedby="h-owners e-owners">
+    <p id="h-owners" class="hint">Comma separated owner names, as written on the items. Leave empty to receive alerts for every item.</p>
+    <div id="e-owners">{{ m.field_error(form.errors.owners) }}</div>
+  </div>
   <div class="field">
     <label class="check"><input type="checkbox" name="enabled"{{ " checked" if form.enabled }}> Enabled</label>
   </div>

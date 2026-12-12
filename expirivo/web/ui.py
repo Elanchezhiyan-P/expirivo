@@ -17,13 +17,14 @@ from .. import notify, repo
 from ..engine import STATUSES, Status, effective_thresholds
 from ..models import User
 from ..repo import ConflictError, ListFilter
-from ..scheduler import SETTING_DEFAULT_THRESHOLDS, default_thresholds
+from ..scheduler import SETTING_DEFAULT_THRESHOLDS, SETTING_DIGEST_DAY, SETTING_DIGEST_ENABLED, default_thresholds
 from ..security import hash_token, new_token
 from ..sources.rdap import validate_domain
 from ..sources.tlsprobe import validate_target
 from .core import (
     SESSION_COOKIE,
     AppError,
+    audit,
     clear_cookie,
     client_ip,
     csrf_protect,
@@ -139,7 +140,14 @@ def login_form(request: Request, user: User | None = Depends(optional_user)):
 
 def start_session(request: Request, db: Session, user: User, response: Response) -> None:
     token, hashed = new_token()
-    repo.create_session(db, hashed, user.id, request.app.state.cfg.session_ttl)
+    repo.create_session(
+        db,
+        hashed,
+        user.id,
+        request.app.state.cfg.session_ttl,
+        ip=client_ip(request),
+        user_agent=request.headers.get("user-agent", ""),
+    )
     db.commit()
     set_session_cookie(response, token, request.app.state.cfg.session_ttl)
 
@@ -179,9 +187,129 @@ def login_submit(
         db.commit()
     for k in keys:
         st.limiter.reset(k)
+    if user.totp_enabled:
+        from .extra import begin_two_factor
+
+        return begin_two_factor(request, db, user)
+    audit(db, user, "login")
     resp = redirect(request, "/")
     start_session(request, db, user, resp)
     return resp
+
+
+# ---------------------------------------------------------------- account
+
+
+def _account_page(request: Request, db: Session, user: User, status: int = 200, **data):
+    from .extra import device_label
+
+    current = hash_token(request.cookies.get(SESSION_COOKIE, ""))
+    sessions = [
+        {
+            "id": row.token_hash,
+            "device": device_label(row.user_agent),
+            "ip": row.ip,
+            "started": row.created_at,
+            "current": row.token_hash == current,
+        }
+        for row in repo.list_user_sessions(db, user.id)
+    ]
+    return render(
+        request,
+        "account.html",
+        "Account",
+        "account",
+        status=status,
+        has_password=bool(user.password_hash),
+        email_editable=request.app.state.oidc is None,
+        profile_errors=data.pop("profile_errors", {}),
+        password_errors=data.pop("password_errors", {}),
+        email_value=data.pop("email_value", user.email),
+        sessions=sessions,
+        totp_enabled=user.totp_enabled,
+        totp_pending=bool(user.totp_secret_enc) and not user.totp_enabled,
+        recovery_left=len(repo.get_recovery_hashes(db, user.id)) if user.totp_enabled else 0,
+        **data,
+    )
+
+
+@router.get("/account")
+def account(request: Request, db: Session = Depends(get_db), user: User = Depends(require_user)):
+    return _account_page(request, db, user)
+
+
+@router.post("/account/profile", dependencies=protected)
+def account_profile(
+    request: Request,
+    email: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+):
+    # With single sign-on enabled the email is how a person is matched to their account,
+    # so only an administrator may change it.
+    if request.app.state.oidc is not None:
+        raise AppError(
+            403, "Not allowed", "Email addresses are managed by an administrator when single sign-on is enabled."
+        )
+    email = email.strip()
+    errs = validate_account("valid_name", email, "", "", False)
+    errs = {k: v for k, v in errs.items() if k == "email"}
+    if not errs and email and repo.email_in_use(db, email, user.id):
+        errs["email"] = "Another account already uses this email address."
+    if errs:
+        return _account_page(request, db, user, 422, profile_errors=errs, email_value=email)
+    user.email = email
+    audit(db, user, "account.email")
+    db.commit()
+    return redirect(request, "/account?ok=profile")
+
+
+@router.post("/account/password", dependencies=protected)
+def account_password(
+    request: Request,
+    current_password: str = Form(""),
+    password: str = Form(""),
+    confirm: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+):
+    st = request.app.state
+    if not user.password_hash:
+        raise AppError(403, "Not allowed", "This account signs in through single sign-on and has no local password.")
+    key = f"pw:{user.id}"
+    blocked, wait = st.limiter.blocked(key)
+    if blocked:
+        resp = _account_page(
+            request,
+            db,
+            user,
+            429,
+            password_errors={"current_password": "Too many failed attempts. Try again in a few minutes."},
+        )
+        resp.headers["Retry-After"] = str(int(wait) + 1)
+        return resp
+    ok, _ = st.hasher.verify(current_password, user.password_hash)
+    if not ok:
+        st.limiter.fail(key)
+        return _account_page(
+            request, db, user, 422, password_errors={"current_password": "The current password is not correct."}
+        )
+    errs = {
+        k: v
+        for k, v in validate_account("valid_name", "", password, confirm, True).items()
+        if k in ("password", "confirm")
+    }
+    if not errs and password == current_password:
+        errs["password"] = "Choose a password that is different from the current one."
+    if errs:
+        return _account_page(request, db, user, 422, password_errors=errs)
+    st.limiter.reset(key)
+    user.password_hash = st.hasher.hash(password)
+    keep = hash_token(request.cookies.get(SESSION_COOKIE, ""))
+    repo.delete_other_sessions(db, user.id, keep)
+    audit(db, user, "account.password")
+    db.commit()
+    return redirect(request, "/account?ok=pwchanged")
 
 
 @router.post("/logout", dependencies=protected)
@@ -205,6 +333,19 @@ def dashboard(request: Request, db: Session = Depends(get_db), user: User = Depe
     total = sum(counts.values())
     nxt, _ = repo.list_items(db, ListFilter(sort="expiry", page=1, page_size=10, today=t))
     tiles = [{"status": s, "count": counts[s]} for s in STATUSES]
+    hour = request.app.state.clock().astimezone(request.app.state.cfg.zone).hour
+    greeting = "Good morning" if hour < 12 else "Good afternoon" if hour < 18 else "Good evening"
+    urgent = counts[STATUSES[0]] + counts[STATUSES[1]]
+    summary = repo.expiry_summary(db, t)
+    peak = max([n for _, n in summary["months"]] + [1])
+    by_month = [
+        {"label": d.strftime("%b %Y" if d.month == 1 or i == 0 else "%b"), "count": n, "w": round(n * 100 / peak, 1)}
+        for i, (d, n) in enumerate(summary["months"])
+    ]
+    top = max([n for _, n in summary["types"]] + [1])
+    by_type = [
+        {"label": c.type_label(k), "count": n, "w": round(n * 100 / top, 1), "type": k} for k, n in summary["types"]
+    ]
     return render(
         request,
         "dashboard.html",
@@ -213,7 +354,16 @@ def dashboard(request: Request, db: Session = Depends(get_db), user: User = Depe
         tiles=tiles,
         total=total,
         next_items=view_items(nxt, t),
+        greeting=greeting,
+        urgent=urgent,
+        expired_count=counts[STATUSES[0]],
+        due7_count=counts[STATUSES[1]],
+        due30_count=counts[STATUSES[2]],
         bar=segments(counts, total),
+        by_month=by_month,
+        by_type=by_type,
+        earlier=summary["earlier"],
+        later=summary["later"],
     )
 
 
@@ -242,10 +392,9 @@ def _item_form_fields(
     )
 
 
-@router.get("/items")
-def item_list(request: Request, db: Session = Depends(get_db), user: User = Depends(require_user)):
+def parse_filter(request: Request, t: date) -> ListFilter:
+    """The list filter described by the query string (also used by the CSV export)."""
     q = request.query_params
-    t = today(request)
     f = ListFilter(
         q=q.get("q", "").strip(),
         type=q.get("type", ""),
@@ -258,12 +407,20 @@ def item_list(request: Request, db: Session = Depends(get_db), user: User = Depe
     if not c.valid_type(f.type):
         f.type = ""
     f.status = next((s for s in STATUSES if s.value == q.get("status")), None)
-    if f.sort not in ("expiry", "-expiry", "name", "-name"):
+    if f.sort not in repo.SORTS:
         f.sort = "expiry"
     try:
         f.page = max(int(q.get("page", "1")), 1)
     except ValueError:
         f.page = 1
+    return f
+
+
+@router.get("/items")
+def item_list(request: Request, db: Session = Depends(get_db), user: User = Depends(require_user)):
+    q = request.query_params
+    t = today(request)
+    f = parse_filter(request, t)
     items, total = repo.list_items(db, f)
     pages = max((total + PAGE_SIZE - 1) // PAGE_SIZE, 1)
     if f.page > pages:  # out of range: show the last page
@@ -275,6 +432,13 @@ def item_list(request: Request, db: Session = Depends(get_db), user: User = Depe
 
     def url(page: int) -> str:
         return "/items?" + urlencode({**base, "page": page})
+
+    filter_query = urlencode({k: v for k, v in base.items() if k != "sort" or v != "expiry"})
+    sort_links = {}
+    for key, label in (("name", "Item"), ("owner", "Owner"), ("expiry", "Time left")):
+        nxt = f"-{key}" if f.sort == key else key
+        arrow = " \u25b2" if f.sort == key else " \u25bc" if f.sort == f"-{key}" else ""
+        sort_links[key] = {"label": label, "url": "/items?" + urlencode({**base, "sort": nxt}), "arrow": arrow}
 
     ctx = {
         "items": view_items(items, t),
@@ -293,24 +457,32 @@ def item_list(request: Request, db: Session = Depends(get_db), user: User = Depe
         "next_url": url(f.page + 1) if f.page < pages else "",
         "statuses": STATUSES,
         "filtered": bool(f.q or f.type or f.tag or f.owner or f.status),
+        "sort_links": sort_links,
+        "filter_query": filter_query,
+        "saved_filters": repo.list_saved_filters(db, user.id),
+        "return_to": "/items" + ("?" + request.url.query if request.url.query else ""),
+        "export_url": "/items/export.csv" + ("?" + filter_query if filter_query else ""),
     }
     if is_htmx(request):
         return fragment(request, "_items_table.html", **ctx)
     return render(request, "items.html", "Items", "items", **ctx)
 
 
-def _form_response(request: Request, form: ItemForm, title: str, status: int = 200) -> HTMLResponse:
+def _form_response(
+    request: Request, form: ItemForm, title: str, status: int = 200, all_tags: list[str] | None = None
+) -> HTMLResponse:
     if is_htmx(request):
-        return fragment(request, "_item_form.html", status=status, form=form)
-    return render(request, "item_form.html", title, "items", status=status, form=form)
+        return fragment(request, "_item_form.html", status=status, form=form, all_tags=all_tags or [])
+    return render(request, "item_form.html", title, "items", status=status, form=form, all_tags=all_tags or [])
 
 
 @router.get("/items/new")
-def item_new(request: Request, user: User = Depends(require_user)):
+def item_new(request: Request, db: Session = Depends(get_db), user: User = Depends(require_user)):
     form = ItemForm()
+    tags = repo.facets(db)[1]
     if is_htmx(request):
-        return fragment(request, "_item_form_modal.html", form=form)
-    return render(request, "item_form.html", "New item", "items", form=form)
+        return fragment(request, "_item_form_modal.html", form=form, all_tags=tags)
+    return render(request, "item_form.html", "New item", "items", form=form, all_tags=tags)
 
 
 @router.post("/items", dependencies=protected)
@@ -322,8 +494,9 @@ def item_create(
 ):
     data = form.validate()
     if data is None:
-        return _form_response(request, form, "New item", 422)
+        return _form_response(request, form, "New item", 422, repo.facets(db)[1])
     item = repo.create_item(db, data, c.SOURCE_UI)
+    audit(db, user, "item.create", item.name)
     db.commit()
     return redirect(request, f"/items/{item.id}?ok=created")
 
@@ -354,6 +527,8 @@ def item_detail(item_id: int, request: Request, db: Session = Depends(get_db), u
         thresholds=thresholds,
         custom=bool(item.threshold_list),
         alerts=repo.list_alerts(db, item.id),
+        renewals=repo.list_renewals(db, item.id),
+        snoozed=bool(item.snoozed_until and item.snoozed_until >= today(request)),
         read_only=item.source != c.SOURCE_UI,
     )
 
@@ -363,9 +538,10 @@ def item_edit(item_id: int, request: Request, db: Session = Depends(get_db), use
     item = _load_item(db, item_id)
     _require_ui_item(item, "edited")
     form = ItemForm.from_item(item)
+    tags = repo.facets(db)[1]
     if is_htmx(request):
-        return fragment(request, "_item_form_modal.html", form=form)
-    return render(request, "item_form.html", f"Edit {item.name}", "items", form=form)
+        return fragment(request, "_item_form_modal.html", form=form, all_tags=tags)
+    return render(request, "item_form.html", f"Edit {item.name}", "items", form=form, all_tags=tags)
 
 
 @router.post("/items/{item_id}", dependencies=protected)
@@ -381,8 +557,9 @@ def item_update(
     form.id, form.editing = item.id, True
     data = form.validate()
     if data is None:
-        return _form_response(request, form, f"Edit {item.name}", 422)
+        return _form_response(request, form, f"Edit {item.name}", 422, repo.facets(db)[1])
     repo.update_item(db, item, data)
+    audit(db, user, "item.update", item.name)
     db.commit()
     return redirect(request, f"/items/{item.id}?ok=saved")
 
@@ -402,6 +579,7 @@ def item_delete_confirm(
 def item_delete(item_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)):
     item = _load_item(db, item_id)
     _require_ui_item(item, "deleted")
+    audit(db, user, "item.delete", item.name)
     repo.delete_item(db, item)
     db.commit()
     return redirect(request, "/items?ok=deleted")
@@ -422,6 +600,9 @@ def _settings_page(request: Request, db: Session, status: int = 200, thresholds:
         thresholds=thresholds,
         thresholds_error=error,
         channels=repo.list_channels(db),
+        digest_enabled=repo.get_setting(db, SETTING_DIGEST_ENABLED) == "1",
+        digest_day=int(repo.get_setting(db, SETTING_DIGEST_DAY, "0") or 0),
+        weekdays=["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
     )
 
 
@@ -441,6 +622,7 @@ def settings_thresholds(
     except c.ThresholdError as e:
         return _settings_page(request, db, 422, thresholds, str(e))
     repo.set_setting(db, SETTING_DEFAULT_THRESHOLDS, c.format_thresholds(parsed))
+    audit(db, user, "settings.thresholds", c.format_thresholds(parsed))
     db.commit()
     return redirect(request, "/settings?ok=thr")
 
@@ -462,6 +644,9 @@ def _channel_form_from(ch) -> ChannelForm:  # noqa: ANN001
         username=cfg.get("username", ""),
         from_addr=cfg.get("from", ""),
         to=cfg.get("to", ""),
+        cc=cfg.get("cc", ""),
+        bcc=cfg.get("bcc", ""),
+        owners=cfg.get("owners", ""),
         secret_saved=bool(ch.secret_enc),
     )
 
@@ -517,6 +702,7 @@ def _parse_channel(request: Request, form: ChannelForm, fields: dict, existing) 
         form.host, form.port = fields["host"].strip(), fields["port"].strip()
         form.security, form.username = fields["security"], fields["username"].strip()
         form.from_addr, form.to = fields["from_addr"].strip(), fields["to"].strip()
+        form.cc, form.bcc = fields["cc"].strip(), fields["bcc"].strip()
         secret = fields["password"]
         if not form.host:
             form.errors["host"] = "Enter the SMTP host."
@@ -534,6 +720,11 @@ def _parse_channel(request: Request, form: ChannelForm, fields: dict, existing) 
             notify.parse_addresses(form.to)
         except ValueError as e:
             form.errors["to"] = str(e)
+        for key, value in (("cc", form.cc), ("bcc", form.bcc)):
+            try:
+                notify.parse_addresses(value, allow_empty=True)
+            except ValueError as e:
+                form.errors[key] = str(e)
         config = {
             "host": form.host,
             "port": form.port,
@@ -541,7 +732,13 @@ def _parse_channel(request: Request, form: ChannelForm, fields: dict, existing) 
             "username": form.username,
             "from": form.from_addr,
             "to": form.to,
+            "cc": form.cc,
+            "bcc": form.bcc,
         }
+    form.owners = ", ".join(o.strip() for o in fields["owners"].replace(";", ",").split(",") if o.strip())
+    if len(form.owners) > 400:
+        form.errors["owners"] = "Use at most 400 characters."
+    config["owners"] = form.owners
     if form.errors:
         return None
     if secret:
@@ -559,6 +756,9 @@ def _channel_fields(
     username: str = Form(""),
     from_addr: str = Form(""),
     to: str = Form(""),
+    cc: str = Form(""),
+    bcc: str = Form(""),
+    owners: str = Form(""),
     password: str = Form(""),
 ) -> dict:
     return {
@@ -571,6 +771,9 @@ def _channel_fields(
         "username": username,
         "from_addr": from_addr,
         "to": to,
+        "cc": cc,
+        "bcc": bcc,
+        "owners": owners,
         "password": password,
     }
 
@@ -590,6 +793,7 @@ def channel_create(
     if parsed:
         try:
             repo.create_channel(db, form.name, kind, parsed[0], parsed[1], form.enabled)
+            audit(db, user, "channel.create", form.name)
             db.commit()
             return redirect(request, "/settings?ok=channel")
         except ConflictError:
@@ -612,6 +816,7 @@ def channel_update(
     if parsed:
         try:
             repo.update_channel(db, ch, form.name, parsed[0], parsed[1], form.enabled)
+            audit(db, user, "channel.update", form.name)
             db.commit()
             return redirect(request, "/settings?ok=channel")
         except ConflictError:
@@ -626,6 +831,7 @@ def channel_delete(
 ):
     repo_ch = repo.get_channel(db, channel_id)
     if repo_ch:
+        audit(db, user, "channel.delete", repo_ch.name)
         repo.delete_channel(db, repo_ch)
         db.commit()
     return redirect(request, "/settings?ok=chdel")
@@ -701,6 +907,7 @@ def user_create(
         return _users_page(request, db, 422, form)
     try:
         repo.create_user(db, form.username, form.email, request.app.state.hasher.hash(password), role)
+        audit(db, user, "user.create", form.username, role)
         db.commit()
     except ConflictError:
         db.rollback()
@@ -734,6 +941,7 @@ def user_role(
     if role != u.role and u.role == c.ROLE_ADMIN and _last_admin(db, u):
         return _users_page(request, db, 409, row_error="At least one active administrator is required.")
     u.role = role
+    audit(db, user, "user.role", u.username, role)
     db.commit()
     return redirect(request, "/settings/users?ok=userupd")
 
@@ -751,6 +959,7 @@ def user_status(
     if disable and _last_admin(db, u):
         return _users_page(request, db, 409, row_error="At least one active administrator is required.")
     repo.set_user_disabled(db, u, disable)
+    audit(db, user, "user.disable" if disable else "user.enable", u.username)
     db.commit()
     return redirect(request, "/settings/users?ok=userupd")
 
@@ -772,6 +981,7 @@ def user_password(
         )
     u.password_hash = request.app.state.hasher.hash(password)
     repo.delete_user_sessions(db, u.id)
+    audit(db, user, "user.password_reset", u.username)
     db.commit()
     return redirect(request, "/settings/users?ok=userupd")
 
@@ -962,6 +1172,7 @@ def token_create(
     raw, _ = new_token()
     secret = TOKEN_PREFIX + raw
     repo.create_api_token(db, name, hash_token(secret), scope, user.id)
+    audit(db, user, "token.create", name, scope)
     db.commit()
     return _tokens_page(request, db, new_token=secret, new_name=name)
 
@@ -969,6 +1180,7 @@ def token_create(
 @router.post("/settings/tokens/{token_id}/delete", dependencies=protected)
 def token_delete(token_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)):
     repo.delete_api_token(db, token_id)
+    audit(db, user, "token.delete", str(token_id))
     db.commit()
     return redirect(request, "/settings/tokens?ok=tokendel")
 

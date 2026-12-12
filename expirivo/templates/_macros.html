@@ -7,10 +7,13 @@
 {%- if name == "dashboard" %}<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>
 {%- elif name == "items" %}<path d="M4 6h16M4 12h16M4 18h10"/>
 {%- elif name == "settings" %}<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>
+{%- elif name == "account" %}<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>
 {%- elif name == "plus" %}<path d="M12 5v14M5 12h14"/>
 {%- elif name == "empty" %}<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/>
 {%- elif name == "search" %}<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/>
 {%- elif name == "signout" %}<path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M16 8l4 4-4 4M20 12H9"/>
+{%- elif name == "renew" %}<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>
+{%- elif name == "edit" %}<path d="M4 20h4L18 10l-4-4L4 16v4zM13.5 6.5l4 4"/>
 {%- elif name == "theme" %}<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>
 {%- endif %}</svg>
 {%- endmacro %}
@@ -27,11 +30,17 @@
 {% if msg %}<p class="field-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>{{ msg }}</p>{% endif %}
 {%- endmacro %}
 
-{% macro item_row(v, show_tags) -%}
+{% macro item_row(v, show_tags, select=false) -%}
 <tr class="row-{{ v.status }}">
+  {% if select %}<td class="cell-select"><input type="checkbox" name="ids" value="{{ v.item.id }}" data-bulk aria-label="Select {{ v.item.name }}"></td>{% endif %}
   <th scope="row" class="cell-name">
-    <a href="/items/{{ v.item.id }}">{{ v.item.name }}</a>
-    <span class="sub">{{ v.item.type|type_label }}{% if show_tags %}{% for t in v.item.tags %} <span class="tag">{{ t }}</span>{% endfor %}{% endif %}</span>
+    <div class="name-wrap">
+      <span class="stamp stamp-{{ v.status }}" title="{{ v.item.expiry_date|fmt_date }}" aria-hidden="true"><span class="stamp-m">{{ v.item.expiry_date.strftime("%b") }}</span><span class="stamp-d">{{ v.item.expiry_date.day }}</span></span>
+      <div>
+        <a href="/items/{{ v.item.id }}">{{ v.item.name }}</a>
+        <span class="sub">{{ v.item.type|type_label }}{% if show_tags %}{% for t in v.item.tags %} <span class="tag">{{ t }}</span>{% endfor %}{% endif %}</span>
+      </div>
+    </div>
   </th>
   <td data-label="Owner">{% if v.item.owner %}{{ v.item.owner }}{% else %}<span class="muted">-</span>{% endif %}</td>
   <td data-label="Time left" class="cell-runway">
@@ -39,6 +48,7 @@
     {{ runway(v) }}
   </td>
   <td data-label="Status">{{ status_badge(v.status) }}</td>
+  <td class="cell-quick" data-label="Actions">{% if v.item.source == "ui" %}<a class="qbtn qbtn-renew" title="Renew {{ v.item.name }}" {{ modal_link("/items/" ~ v.item.id ~ "/renew") }}>{{ icon("renew") }}<span class="ql">Renew</span></a><a class="qbtn" title="Edit {{ v.item.name }}" {{ modal_link("/items/" ~ v.item.id ~ "/edit") }}>{{ icon("edit") }}<span class="ql">Edit</span></a>{% else %}<a class="qbtn" href="/items/{{ v.item.id }}">Open</a>{% endif %}</td>
 </tr>
 {%- endmacro %}
 
@@ -49,6 +59,9 @@
   <a href="/settings/domains"{% if active == "domains" %} aria-current="page"{% endif %}>Domains</a>
   <a href="/settings/tokens"{% if active == "tokens" %} aria-current="page"{% endif %}>API tokens</a>
   <a href="/settings/users"{% if active == "users" %} aria-current="page"{% endif %}>Users</a>
+  <a href="/settings/calendar"{% if active == "calendar" %} aria-current="page"{% endif %}>Calendar</a>
+  <a href="/settings/audit"{% if active == "audit" %} aria-current="page"{% endif %}>Audit log</a>
+  <a href="/settings/health"{% if active == "health" %} aria-current="page"{% endif %}>Health</a>
 </nav>
 {%- endmacro %}
 

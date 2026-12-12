@@ -1,0 +1,10 @@
+{% extends "layout.html" %}
+{% block content %}
+<div class="page-head"><h1>Save your recovery codes</h1></div>
+<div class="alert alert-ok" role="status"><span class="alert-icon" aria-hidden="true"></span>Two-factor sign-in is on.</div>
+<section class="card">
+  <p>If you lose your phone, each of these codes signs you in once. They are shown only now, so store them in a password manager.</p>
+  <ul class="codes">{% for code in codes %}<li><code>{{ code }}</code></li>{% endfor %}</ul>
+  <p><a class="btn btn-primary" href="/account">I have saved them</a></p>
+</section>
+{% endblock %}

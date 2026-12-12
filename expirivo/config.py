@@ -56,7 +56,7 @@ def load_dotenv(path: str | Path = ".env", env: dict[str, str] | None = None) ->
 class Config:
     database_url: str = ""
     host: str = "127.0.0.1"
-    port: int = 8080
+    port: int = 8000
     tz: str = "UTC"
     scheduler_interval: int = 900
     log_level: str = "INFO"

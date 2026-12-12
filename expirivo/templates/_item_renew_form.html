@@ -1,0 +1,20 @@
+{% import "_macros.html" as m %}
+<form id="renew-form" method="post" action="/items/{{ item.id }}/renew" hx-post="/items/{{ item.id }}/renew" hx-target="#renew-form" hx-swap="outerHTML" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <p>Current expiry date of <strong>{{ item.name }}</strong>: <strong>{{ item.expiry_date|fmt_date }}</strong>. The old date is kept in the renewal history.</p>
+  <div class="field{{ ' has-error' if error }}">
+    <label for="r-date">New expiry date</label>
+    <input id="r-date" name="new_expiry" type="date" value="{{ new_expiry }}" required aria-describedby="e-r"{% if error %} aria-invalid="true"{% endif %}>
+    <div class="chips" role="group" aria-label="Quick dates">
+      <button type="button" class="chip" data-add-days="30" data-from="{{ base }}" data-target="#r-date">+30 days</button>
+      <button type="button" class="chip" data-add-days="90" data-from="{{ base }}" data-target="#r-date">+90 days</button>
+      <button type="button" class="chip" data-add-days="365" data-from="{{ base }}" data-target="#r-date">+1 year</button>
+      <button type="button" class="chip" data-add-days="730" data-from="{{ base }}" data-target="#r-date">+2 years</button>
+    </div>
+    <div id="e-r">{{ m.field_error(error) }}</div>
+  </div>
+  <div class="actions">
+    <button type="submit" class="btn btn-primary">Renew item</button>
+    <a class="btn" href="/items/{{ item.id }}" data-close>Cancel</a>
+  </div>
+</form>

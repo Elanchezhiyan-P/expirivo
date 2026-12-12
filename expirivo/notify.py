@@ -32,6 +32,7 @@ class Message:
     expired: bool = False
     link: str = ""
     test: bool = False
+    event: str = ""
 
 
 class Notifier(Protocol):
@@ -44,7 +45,7 @@ class NotifyError(Exception):
     """A delivery failure with a message that is safe to show (never includes secrets)."""
 
 
-def parse_addresses(text: str) -> list[tuple[str, str]]:
+def parse_addresses(text: str, *, allow_empty: bool = False) -> list[tuple[str, str]]:
     """Parse a comma separated recipient list into (name, address) pairs."""
     if "\r" in text or "\n" in text:
         raise ValueError("addresses must not contain line breaks")
@@ -55,7 +56,7 @@ def parse_addresses(text: str) -> list[tuple[str, str]]:
         if "@" not in addr or any(ch in addr for ch in " \r\n<>"):
             raise ValueError(f"invalid address {addr!r}")
         out.append((name, addr))
-    if not out:
+    if not out and not allow_empty:
         raise ValueError("at least one recipient is required")
     return out
 
@@ -88,11 +89,26 @@ class SmtpNotifier:
             raise ValueError("smtp: invalid from address")
         self.sender = (name, addr)
         self.recipients = parse_addresses(config.get("to") or "")
+        self.cc = parse_addresses(config.get("cc") or "", allow_empty=True)
+        self.bcc = parse_addresses(config.get("bcc") or "", allow_empty=True)
+
+    def envelope_recipients(self) -> list[str]:
+        """To, Cc and Bcc addresses without duplicates (compared case-insensitively), in that order."""
+        seen: set[str] = set()
+        out: list[str] = []
+        for _, addr in [*self.recipients, *self.cc, *self.bcc]:
+            if addr.lower() not in seen:
+                seen.add(addr.lower())
+                out.append(addr)
+        return out
 
     def send(self, msg: Message) -> None:
         em = EmailMessage()  # rejects CR/LF in headers, so header injection is not possible
         em["From"] = f"{self.sender[0]} <{self.sender[1]}>" if self.sender[0] else self.sender[1]
         em["To"] = ", ".join(f"{n} <{a}>" if n else a for n, a in self.recipients)
+        if self.cc:
+            em["Cc"] = ", ".join(f"{n} <{a}>" if n else a for n, a in self.cc)
+        # Bcc addresses go in the envelope only, never in a header, so other recipients cannot see them
         em["Subject"] = msg.subject.replace("\r", " ").replace("\n", " ")
         em["Date"] = formatdate(usegmt=True)
         em.set_content(msg.body)
@@ -116,7 +132,7 @@ class SmtpNotifier:
                     if self.security == SMTP_NONE:
                         raise NotifyError("refusing to send credentials without TLS")
                     server.login(self.username, self.password)
-                server.send_message(em, from_addr=self.sender[1], to_addrs=[a for _, a in self.recipients])
+                server.send_message(em, from_addr=self.sender[1], to_addrs=self.envelope_recipients())
         except NotifyError:
             raise
         except (OSError, smtplib.SMTPException) as e:
@@ -135,7 +151,7 @@ class WebhookNotifier:
     def send(self, msg: Message) -> None:
         payload = {
             "text": f"{msg.subject}\n{msg.body}",
-            "event": "test" if msg.test else "expiry_alert",
+            "event": msg.event or ("test" if msg.test else "expiry_alert"),
             "item_id": msg.item_id or None,
             "name": msg.item_name or None,
             "type": msg.item_type or None,

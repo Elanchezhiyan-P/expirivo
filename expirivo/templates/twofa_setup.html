@@ -1,0 +1,24 @@
+{% extends "layout.html" %}
+{% block content %}
+{% import "_macros.html" as m %}
+<p class="crumb"><a href="/account">Account</a> <span aria-hidden="true">/</span> <span class="muted">Two-factor sign-in</span></p>
+<div class="page-head"><h1>Turn on two-factor sign-in</h1></div>
+<section class="card">
+  <h2>1. Scan the code</h2>
+  <p>Open an authenticator app (Microsoft Authenticator, Google Authenticator, 1Password, Authy) and scan this code.</p>
+  <div class="qr" role="img" aria-label="QR code for your authenticator app">{{ qr|safe }}</div>
+  <p class="hint">Cannot scan? Enter this key by hand: <code class="token">{{ secret }}</code></p>
+</section>
+<section class="card">
+  <h2>2. Enter the code it shows</h2>
+  <form method="post" action="/account/2fa/enable">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="field{{ ' has-error' if error }}">
+      <label for="tf-code">6-digit code</label>
+      <input id="tf-code" name="code" required inputmode="numeric" autocomplete="one-time-code" aria-describedby="e-tf" autofocus>
+      <div id="e-tf">{{ m.field_error(error) }}</div>
+    </div>
+    <button type="submit" class="btn btn-primary">Turn on</button>
+  </form>
+</section>
+{% endblock %}

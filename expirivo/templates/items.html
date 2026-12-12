@@ -3,14 +3,36 @@
 {% import "_macros.html" as m %}
 <div class="page-head">
   <h1>Items</h1>
-  <a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add item</a>
+  <div class="actions">
+    <a class="btn" href="/items/import">Import</a>
+    <a class="btn" href="{{ export_url }}">Export CSV</a>
+    <a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add item</a>
+  </div>
 </div>
-<form id="filters" class="filters" method="get" action="/items" role="search" aria-label="Filter items"
+{% if saved_filters or filtered %}
+<div class="saved" aria-label="Saved filters">
+  {% for sf in saved_filters %}
+  <span class="saved-chip"><a href="/items{% if sf.query %}?{{ sf.query }}{% endif %}">{{ sf.name }}</a>
+    <form method="post" action="/items/filters/{{ sf.id }}/delete" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="chip-x" aria-label="Remove saved filter {{ sf.name }}">&times;</button></form></span>
+  {% endfor %}
+  {% if filtered %}
+  <form method="post" action="/items/filters" class="save-filter">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="query" value="{{ filter_query }}">
+    <label class="visually-hidden" for="sf-name">Name for this filter</label>
+    <input id="sf-name" name="name" placeholder="Save this filter as..." maxlength="60" required>
+    <button type="submit" class="btn">Save filter</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+<form id="filters" class="filters filters-compact{% if filtered %} open{% endif %}" method="get" action="/items" role="search" aria-label="Filter items"
       hx-get="/items" hx-target="#items-table" hx-swap="outerHTML" hx-push-url="true"
       hx-trigger="change, submit">
   <div class="field"><label for="f-q">Search</label>
-    <input id="f-q" name="q" type="search" value="{{ q }}" placeholder="Name, owner or notes"
+    <input id="f-q" name="q" type="search" value="{{ q }}" placeholder="Search name, owner or notes"
            hx-get="/items" hx-include="#filters" hx-trigger="input changed delay:300ms, search"></div>
+  <button type="button" class="btn filters-toggle" id="filters-toggle" aria-expanded="{{ 'true' if filtered else 'false' }}" aria-controls="filters">Filters and sort</button>
   <div class="field"><label for="f-type">Type</label>
     <select id="f-type" name="type"><option value="">All types</option>
     {% for t in types %}<option value="{{ t }}"{% if t == type_ %} selected{% endif %}>{{ t|type_label }}</option>{% endfor %}</select></div>
@@ -29,6 +51,8 @@
       <option value="-expiry"{% if sort == "-expiry" %} selected{% endif %}>Expiry, latest first</option>
       <option value="name"{% if sort == "name" %} selected{% endif %}>Name, A to Z</option>
       <option value="-name"{% if sort == "-name" %} selected{% endif %}>Name, Z to A</option>
+      <option value="owner"{% if sort == "owner" %} selected{% endif %}>Owner, A to Z</option>
+      <option value="-owner"{% if sort == "-owner" %} selected{% endif %}>Owner, Z to A</option>
     </select></div>
   <noscript><button type="submit" class="btn">Apply filters</button></noscript>
 </form>

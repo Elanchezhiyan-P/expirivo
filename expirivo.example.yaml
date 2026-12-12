@@ -5,7 +5,7 @@
 # EXPIRIVO_MASTER_KEY_FILE.
 
 host: "127.0.0.1"             # EXPIRIVO_HOST
-port: 8080                    # EXPIRIVO_PORT
+port: 8000                    # EXPIRIVO_PORT
 tz: "UTC"                     # EXPIRIVO_TZ, used to decide what "today" is
 scheduler_interval: "15m"     # EXPIRIVO_SCHEDULER_INTERVAL (minimum 1m)
 log_level: "info"             # EXPIRIVO_LOG_LEVEL: debug, info, warning, error

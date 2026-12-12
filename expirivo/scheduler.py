@@ -7,7 +7,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -22,6 +22,10 @@ from .sources import Source
 log = logging.getLogger("expirivo.scheduler")
 
 SETTING_DEFAULT_THRESHOLDS = "default_thresholds"
+SETTING_DIGEST_ENABLED = "digest_enabled"  # "1" when the weekly digest is on
+SETTING_DIGEST_DAY = "digest_day"  # 0 = Monday ... 6 = Sunday
+SETTING_DIGEST_LAST = "digest_last"  # ISO date of the last digest that was delivered
+DIGEST_WINDOW_DAYS = 30
 
 
 @dataclass
@@ -85,6 +89,33 @@ def build_message(item: Item, res: Result, base_url: str) -> notify.Message:
     )
 
 
+def channel_owners(config: dict | None) -> set[str]:
+    """Owner names a channel is limited to, lower-cased. An empty set means the channel gets every item."""
+    raw = (config or {}).get("owners") or ""
+    return {o.strip().lower() for o in raw.split(",") if o.strip()}
+
+
+def build_digest(items: list[Item], today: date, base_url: str) -> notify.Message | None:
+    """One summary message for the items that are expired or expire within DIGEST_WINDOW_DAYS, soonest first."""
+    due = [i for i in items if (i.expiry_date - today).days <= DIGEST_WINDOW_DAYS]
+    if not due:
+        return None
+    due.sort(key=lambda i: (i.expiry_date, i.id))
+    lines = []
+    for i in due:
+        days = (i.expiry_date - today).days
+        when = f"expired {-days} day(s) ago" if days < 0 else "expires today" if days == 0 else f"in {days} day(s)"
+        lines.append(
+            f"- {i.name} ({c.type_label(i.type)}), owner {i.owner or '-'}: {when}, {i.expiry_date.isoformat()}"
+        )
+    body = "\n".join(lines)
+    if base_url:
+        body += f"\n\nAll items: {base_url}/items"
+    return notify.Message(
+        subject=f"[Expirivo] Weekly digest: {len(due)} item(s) need attention", body=body, event="digest", link=base_url
+    )
+
+
 class Scheduler:
     def __init__(
         self,
@@ -109,6 +140,8 @@ class Scheduler:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._source_lock = threading.Lock()
+        self.last_run_at: datetime | None = None
+        self.last_summary: Summary | None = None
 
     # -- sources ----------------------------------------------------------
 
@@ -156,10 +189,11 @@ class Scheduler:
             items = repo.all_items(db)
             channels = repo.list_channels(db, enabled_only=True)
             defaults = default_thresholds(db)
-            targets: list[tuple[int, str, notify.Notifier]] = []
+            targets: list[tuple[int, str, notify.Notifier, set[str]]] = []
             for ch in channels:
                 try:
-                    targets.append((ch.id, ch.name, notify.build(ch, self.box, allow_private=self.allow_private)))
+                    notifier = notify.build(ch, self.box, allow_private=self.allow_private)
+                    targets.append((ch.id, ch.name, notifier, channel_owners(ch.config)))
                 except Exception as e:  # noqa: BLE001
                     log.error("channel unusable channel=%s err=%s", ch.name, e)
                     s.failed += 1
@@ -174,7 +208,11 @@ class Scheduler:
                     s.due7 += 1
                 if not res.has_due:
                     continue
-                for ch_id, ch_name, notifier in targets:
+                if item.snoozed_until and today <= item.snoozed_until:
+                    continue  # snoozed: nothing is recorded, so the alert goes out after the snooze ends
+                for ch_id, ch_name, notifier, owners in targets:
+                    if owners and item.owner.strip().lower() not in owners:
+                        continue
                     if repo.alert_state(db, item.id, res.threshold, item.expiry_date, ch_id) == c.ALERT_SENT:
                         continue
                     try:
@@ -186,8 +224,36 @@ class Scheduler:
                         s.failed += 1
                         log.warning("alert delivery failed item=%d channel=%s err=%s", item.id, ch_name, e)
                 db.commit()  # persist after each item so a crash never loses delivery records
+            self._digest(db, items, targets, today, s)
             db.commit()
+        self.last_run_at, self.last_summary = self.clock(), s
         return s
+
+    def _digest(self, db: Session, items: list[Item], targets: list, today: date, s: Summary) -> None:
+        """Send the weekly digest once on the chosen weekday, after the alerts."""
+        if repo.get_setting(db, SETTING_DIGEST_ENABLED) != "1":
+            return
+        try:
+            day = int(repo.get_setting(db, SETTING_DIGEST_DAY, "0"))
+        except ValueError:
+            day = 0
+        if today.weekday() != day or repo.get_setting(db, SETTING_DIGEST_LAST) == today.isoformat():
+            return
+        delivered = False
+        for _ch_id, ch_name, notifier, owners in targets:
+            scoped = [i for i in items if not owners or i.owner.strip().lower() in owners]
+            msg = build_digest(scoped, today, self.base_url)
+            if msg is None:
+                continue
+            try:
+                notifier.send(msg)
+                delivered = True
+                s.sent += 1
+            except Exception as e:  # noqa: BLE001
+                s.failed += 1
+                log.warning("digest delivery failed channel=%s err=%s", ch_name, e)
+        if delivered or not any(i.expiry_date <= today + timedelta(days=DIGEST_WINDOW_DAYS) for i in items):
+            repo.set_setting(db, SETTING_DIGEST_LAST, today.isoformat())
 
     # -- background loop --------------------------------------------------
 
@@ -204,6 +270,7 @@ class Scheduler:
             )
             with self.factory() as db:
                 repo.purge_expired_sessions(db)
+                repo.purge_pending_2fa(db, self.clock().timestamp())
                 db.commit()
         except Exception:
             log.exception("evaluation failed")

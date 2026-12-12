@@ -82,6 +82,22 @@ def segments(counts: dict[Status, int], total: int) -> list[Segment]:
 # ---------------------------------------------------------------- item form
 
 
+_HAS_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+_HOST_PORT = re.compile(r"^[A-Za-z0-9.-]+:\d{1,5}(/|$)")
+
+
+def add_scheme(link: str) -> str:
+    """Let people paste ``example.com/renew``: add https:// only when there is no scheme at all.
+
+    Anything else that carries a scheme, such as ``javascript:...``, is left alone so validation rejects it.
+    """
+    if not link or " " in link:
+        return link
+    if _HAS_SCHEME.match(link) and not _HOST_PORT.match(link):
+        return link
+    return "https://" + link
+
+
 @dataclass
 class ItemForm:
     name: str = ""
@@ -117,6 +133,7 @@ class ItemForm:
         self.name, self.owner = self.name.strip(), self.owner.strip()
         self.expiry_date, self.notes = self.expiry_date.strip(), self.notes.strip()
         self.renewal_link = self.renewal_link.strip()
+        self.renewal_link = add_scheme(self.renewal_link)
         if not self.name:
             self.errors["name"] = "Enter a name."
         elif len(self.name) > 200:
@@ -207,6 +224,9 @@ class ChannelForm:
     username: str = ""
     from_addr: str = ""
     to: str = ""
+    cc: str = ""
+    bcc: str = ""
+    owners: str = ""
     secret_saved: bool = False
     editing: bool = False
     errors: dict[str, str] = field(default_factory=dict)

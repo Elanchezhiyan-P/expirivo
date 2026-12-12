@@ -1,0 +1,39 @@
+{% extends "layout.html" %}
+{% block content %}
+{% import "_macros.html" as m %}
+<p class="crumb"><a href="/items">Items</a> <span aria-hidden="true">/</span> <span class="muted">Import</span></p>
+<div class="page-head">
+  <div>
+    <h1>Import items</h1>
+    <p class="lede">Add many items at once from a CSV file. Nothing is imported if any row has a problem.</p>
+  </div>
+</div>
+{% if result %}
+<div class="alert alert-ok" role="status"><span class="alert-icon" aria-hidden="true"></span>Imported {{ result.added }} item{{ "s" if result.added != 1 }}.{% if result.skipped %} Skipped {{ result.skipped }} duplicate{{ "s" if result.skipped != 1 }} (same name, type and expiry date).{% endif %} <a href="/items">View items</a></div>
+{% endif %}
+{% if errors %}
+<div class="alert alert-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>
+  <div>Nothing was imported. Fix these and upload the file again:
+    <ul class="plain-list">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+    {% if more %}<p>And {{ more }} more.</p>{% endif %}
+  </div>
+</div>
+{% endif %}
+<section class="card" aria-labelledby="h-up">
+  <h2 id="h-up">Upload a CSV file</h2>
+  <form method="post" action="/items/import" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="field">
+      <label for="imp-file">CSV file</label>
+      <input id="imp-file" name="file" type="file" accept=".csv,text/csv" required>
+      <p class="hint">Up to 2000 rows and 1 MB. UTF-8 with a header row.</p>
+    </div>
+    <button type="submit" class="btn btn-primary">Import</button>
+  </form>
+</section>
+<section class="card" aria-labelledby="h-fmt">
+  <h2 id="h-fmt">Columns</h2>
+  <p><code>name</code> and <code>expiry_date</code> (YYYY-MM-DD) are required. Optional: <code>type</code> (certificate, domain, api_key, client_secret, license, subscription, contract, other, or the label shown in the app), <code>owner</code>, <code>tags</code> (comma separated inside the cell), <code>renewal_link</code>, <code>thresholds</code> (for example 30,14,7) and <code>notes</code>.</p>
+  <p><a class="btn" href="/items/import/template.csv">Download a template</a></p>
+</section>
+{% endblock %}

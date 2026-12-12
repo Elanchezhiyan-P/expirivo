@@ -1,14 +1,13 @@
 {% extends "layout.html" %}
 {% block content %}
 {% import "_macros.html" as m %}
+{% if total == 0 %}
 <div class="page-head">
   <div>
-    <h1>Dashboard</h1>
-    <p class="lede">{% if total == 0 %}Nothing is being tracked yet.{% else %}{{ total }} item{% if total != 1 %}s{% endif %} tracked. The ones closest to expiry are listed first.{% endif %}</p>
+    <h1>{{ greeting }}, {{ user.username }}</h1>
+    <p class="lede">Nothing is being tracked yet.</p>
   </div>
-  <a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add item</a>
 </div>
-{% if total == 0 %}
 <div class="empty">
   <span class="empty-icon">{{ m.icon("empty") }}</span>
   <h2>Nothing is being tracked yet</h2>
@@ -16,6 +15,31 @@
   <p><a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add your first item</a></p>
 </div>
 {% else %}
+{% set top = next_items[0] if next_items else none %}
+<section class="hero{% if not top %} hero-calm{% endif %}" aria-labelledby="hero-title">
+  <div>
+    <h1 id="hero-title">{{ greeting }}, {{ user.username }}</h1>
+    <p>{% if urgent %}{{ urgent }} item{% if urgent != 1 %}s need{% else %} needs{% endif %} you soon{% if expired_count %}: {{ expired_count }} already expired{% endif %}{% if expired_count and due7_count %}, {% elif due7_count %}: {% endif %}{% if due7_count %}{{ due7_count }} due within 7 days{% endif %}.
+      {% elif due30_count %}Nothing is urgent. {{ due30_count }} item{% if due30_count != 1 %}s expire{% else %} expires{% endif %} in the next 30 days.
+      {% else %}Everything is on track. {{ total }} item{% if total != 1 %}s are{% else %} is{% endif %} being watched for you.{% endif %}</p>
+    <div class="actions">
+      <a class="btn btn-light" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add item</a>
+      <a class="btn btn-glass" href="/items">See all items</a>
+    </div>
+  </div>
+  {% if top %}
+  <div class="hero-next">
+    <span class="eyebrow">Up next</span>
+    <h2>{{ top.item.name }}</h2>
+    <p class="when">{{ top.days_text|capitalize }} &middot; {{ top.item.expiry_date|fmt_date }}</p>
+    <div class="actions">
+      {% if top.item.source == "ui" %}<a class="btn btn-light" {{ m.modal_link("/items/" ~ top.item.id ~ "/renew") }}>{{ m.icon("renew") }} Renew</a>{% endif %}
+      <a class="btn btn-glass" href="/items/{{ top.item.id }}">Open</a>
+    </div>
+  </div>
+  {% endif %}
+</section>
+
 <ul class="tiles" aria-label="Items by status">
   {% for t in tiles %}
   <li><a class="tile tile-{{ t.status }}" href="/items?status={{ t.status }}">
@@ -32,11 +56,35 @@
   </svg>
 </figure>
 
+<div class="insights">
+  <section class="card insight" aria-labelledby="h-months">
+    <h2 id="h-months">Expiring by month</h2>
+    <ul class="bars">
+      {% for r in by_month %}
+      <li><span class="bar-label">{{ r.label }}</span>
+        <svg class="bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-bg" width="100" height="6"/>{% if r.count %}<rect class="bar-fill" width="{{ r.w }}" height="6"/>{% endif %}</svg>
+        <a class="bar-count num" href="/items?sort=expiry">{{ r.count }}</a></li>
+      {% endfor %}
+    </ul>
+    <p class="muted insight-note">{% if earlier %}{{ earlier }} already past a month ago. {% endif %}{% if later %}{{ later }} further out.{% endif %}</p>
+  </section>
+  <section class="card insight" aria-labelledby="h-types">
+    <h2 id="h-types">By type</h2>
+    <ul class="bars">
+      {% for r in by_type %}
+      <li><span class="bar-label">{{ r.label }}</span>
+        <svg class="bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-bg" width="100" height="6"/><rect class="bar-fill alt" width="{{ r.w }}" height="6"/></svg>
+        <a class="bar-count num" href="/items?type={{ r.type }}">{{ r.count }}</a></li>
+      {% endfor %}
+    </ul>
+  </section>
+</div>
+
 <h2>Next to expire</h2>
 <div class="table-wrap">
 <table class="stack">
   <caption class="visually-hidden">The ten items expiring soonest</caption>
-  <thead><tr><th scope="col">Item</th><th scope="col">Owner</th><th scope="col">Time left</th><th scope="col">Status</th></tr></thead>
+  <thead><tr><th scope="col">Item</th><th scope="col">Owner</th><th scope="col">Time left</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
   <tbody>
   {% for v in next_items %}{{ m.item_row(v, false) }}{% endfor %}
   </tbody>

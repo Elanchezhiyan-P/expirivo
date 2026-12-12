@@ -2,50 +2,90 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#175ddc">
 <title>{{ title }} - Expirivo</title>
 <meta name="color-scheme" content="light dark">
 <meta name="htmx-config" content='{"allowEval":false,"includeIndicatorStyles":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"[45]..","swap":true,"error":true},{"code":"...","swap":false}]}'>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/app.css?v={{ version }}">
-<script src="/static/theme.js?v={{ version }}"></script>
-<script src="/static/htmx.min.js?v={{ version }}" defer></script>
-<script src="/static/app.js?v={{ version }}" defer></script>
+<link rel="stylesheet" href="/static/app.css?v={{ asset_v }}">
+<script src="/static/theme.js?v={{ asset_v }}"></script>
+<script src="/static/htmx.min.js?v={{ asset_v }}" defer></script>
+<script src="/static/app.js?v={{ asset_v }}" defer></script>
 </head>
 <body class="{% if user %}has-side{% else %}no-side{% endif %}" hx-headers='{"X-CSRF-Token":"{{ csrf }}"}'>
 <a class="skip-link" href="#main">Skip to content</a>
+<div id="progress" aria-hidden="true"></div>
 <div class="shell">
   {% if user %}
   <aside class="side">
-    <a class="brand" href="/">{{ m.logo() }}<span>Expirivo</span></a>
+    <div class="side-resize" id="side-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" aria-valuemin="180" aria-valuemax="440" aria-valuenow="256" tabindex="0" title="Drag to resize, double-click to reset"></div>
+    <a class="brand" href="/">{{ m.logo() }}<span class="brand-name">Expirivo</span></a>
+    <button type="button" class="palette-open" id="palette-open" aria-haspopup="dialog" title="Search and jump (Ctrl K)">{{ m.icon("search") }}<span class="side-label">Search</span><kbd class="palette-kbd">Ctrl K</kbd></button>
     <nav aria-label="Main" class="nav">
-      <a href="/"{% if active == "dashboard" %} aria-current="page"{% endif %}>{{ m.icon("dashboard") }}<span>Dashboard</span></a>
-      <a href="/items"{% if active == "items" %} aria-current="page"{% endif %}>{{ m.icon("items") }}<span>Items</span></a>
-      {% if user.is_admin %}<a href="/settings"{% if active == "settings" %} aria-current="page"{% endif %}>{{ m.icon("settings") }}<span>Settings</span></a>{% endif %}
+      <a href="/" title="Dashboard"{% if active == "dashboard" %} aria-current="page"{% endif %}>{{ m.icon("dashboard") }}<span class="nav-label">Dashboard</span></a>
+      <a href="/items" title="Items"{% if active == "items" %} aria-current="page"{% endif %}>{{ m.icon("items") }}<span class="nav-label">Items</span></a>
+      <a href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML" class="nav-add" title="Add item" aria-label="Add item">{{ m.icon("plus") }}</a>
+      {% if user.is_admin %}<a href="/settings" title="Settings"{% if active == "settings" %} aria-current="page"{% endif %}>{{ m.icon("settings") }}<span class="nav-label">Settings</span></a>{% endif %}
+      <a href="/account" title="Account"{% if active == "account" %} aria-current="page"{% endif %}>{{ m.icon("account") }}<span class="nav-label">Account</span></a>
     </nav>
     <div class="side-end">
-      <button type="button" class="side-btn" id="theme-toggle" aria-pressed="false">{{ m.icon("theme") }}<span>Dark theme</span></button>
-      <form method="post" action="/logout" class="inline">
-        <input type="hidden" name="csrf_token" value="{{ csrf }}">
-        <button type="submit" class="side-btn">{{ m.icon("signout") }}<span>Sign out</span></button>
-      </form>
-      <p class="who"><span class="avatar" aria-hidden="true">{{ user.username[:1] }}</span><span><strong>{{ user.username }}</strong><br><span class="muted">{% if user.is_admin %}Administrator{% else %}User{% endif %}</span></span></p>
+      <button type="button" class="usermenu-btn" id="usermenu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="usermenu" title="Account menu">
+        <span class="avatar" aria-hidden="true">{{ user.username[:1] }}</span>
+        <span class="who-text"><strong>{{ user.username }}</strong><span class="muted">{% if user.is_admin %}Administrator{% else %}User{% endif %}</span></span>
+        <svg class="chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 15l6-6 6 6"/></svg>
+      </button>
+      <div class="usermenu" id="usermenu" role="menu" aria-label="Account menu" hidden>
+        <a class="menu-item" role="menuitem" href="/account">{{ m.icon("account") }}<span class="menu-label">Account</span></a>
+        <button type="button" class="menu-item" role="menuitem" id="theme-toggle" aria-pressed="false">{{ m.icon("theme") }}<span class="menu-label">Dark theme</span></button>
+        <form method="post" action="/logout" class="menu-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <button type="submit" class="menu-item" role="menuitem">{{ m.icon("signout") }}<span class="menu-label">Sign out</span></button>
+        </form>
+      </div>
     </div>
   </aside>
   {% endif %}
   <div class="col">
     {% if not user %}
     <header class="plain-head">
-      <a class="brand" href="/">{{ m.logo() }}<span>Expirivo</span></a>
-      <button type="button" class="side-btn" id="theme-toggle" aria-pressed="false">{{ m.icon("theme") }}<span>Dark theme</span></button>
+      <a class="brand" href="/">{{ m.logo() }}<span class="brand-name">Expirivo</span></a>
+      <button type="button" class="side-btn" id="theme-toggle" aria-pressed="false" title="Toggle theme">{{ m.icon("theme") }}<span class="side-label">Dark theme</span></button>
     </header>
     {% endif %}
+    <div id="messages" aria-live="polite">{% if flash %}<div class="alert alert-ok" role="status"><span class="alert-icon" aria-hidden="true"></span>{{ flash }}</div>{% endif %}</div>
     <main id="main" tabindex="-1">
-      <div id="messages" aria-live="polite">{% if flash %}<div class="alert alert-ok" role="status"><span class="alert-icon" aria-hidden="true"></span>{{ flash }}</div>{% endif %}</div>
       {% block content %}{% endblock %}
     </main>
-    {% if user %}<dialog id="modal" class="modal" aria-labelledby="modal-title"><div id="modal-body"></div></dialog>{% endif %}
-    <footer class="site-footer">Expirivo {{ version }} &middot; metadata only, never secret values</footer>
+    {% if user %}<dialog id="modal" class="modal" aria-labelledby="modal-title"><div id="modal-body"></div></dialog>
+    <dialog id="palette" class="palette" aria-label="Search and jump">
+      <div class="palette-box">
+        <div class="palette-field">{{ m.icon("search") }}<input id="palette-input" type="text" placeholder="Search items or jump to a page" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list"><kbd>Esc</kbd></div>
+        <ul id="palette-list" role="listbox" aria-label="Results"></ul>
+        <p class="palette-hint"><kbd>&uarr;</kbd> <kbd>&darr;</kbd> to move, <kbd>Enter</kbd> to open</p>
+      </div>
+    </dialog>
+    <ul id="palette-commands" hidden>
+      <li><a href="/" data-group="Go to">Dashboard</a></li>
+      <li><a href="/items" data-group="Go to">Items</a></li>
+      <li><a href="/items?status=expired" data-group="Go to" data-keys="overdue past">Expired items</a></li>
+      <li><a href="/items?status=due7" data-group="Go to" data-keys="soon urgent week">Expiring within 7 days</a></li>
+      <li><a href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML" data-group="Actions" data-keys="create new">Add an item</a></li>
+      <li><a href="/items/import" data-group="Actions" data-keys="csv upload">Import from CSV</a></li>
+      <li><a href="/items/export.csv" data-group="Actions" data-keys="download csv">Export items to CSV</a></li>
+      <li><a href="/account" data-group="Go to" data-keys="profile password two-factor 2fa sessions">Account</a></li>
+      {% if user.is_admin %}
+      <li><a href="/settings" data-group="Settings" data-keys="notifications slack email webhook channels">Notifications</a></li>
+      <li><a href="/settings/probes" data-group="Settings" data-keys="tls certificate">TLS probes</a></li>
+      <li><a href="/settings/domains" data-group="Settings" data-keys="whois rdap">Domains</a></li>
+      <li><a href="/settings/tokens" data-group="Settings" data-keys="api key">API tokens</a></li>
+      <li><a href="/settings/users" data-group="Settings" data-keys="people admin">Users</a></li>
+      <li><a href="/settings/calendar" data-group="Settings" data-keys="ical feed subscribe">Calendar feed</a></li>
+      <li><a href="/settings/audit" data-group="Settings" data-keys="history log">Audit log</a></li>
+      <li><a href="/settings/health" data-group="Settings" data-keys="status scheduler">Health</a></li>
+      {% endif %}
+    </ul>{% endif %}
+    <footer class="site-footer">Expirivo {{ version }} &middot; metadata only, never secret values{% if user %} &middot; <span class="kbd-hint">Keys: <kbd>n</kbd> new item, <kbd>/</kbd> search, <kbd>g</kbd> then <kbd>d</kbd> or <kbd>i</kbd></span>{% endif %}</footer>
   </div>
 </div>
 </body>

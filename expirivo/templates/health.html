@@ -1,0 +1,57 @@
+{% extends "layout.html" %}
+{% block content %}
+{% import "_macros.html" as m %}
+<div class="page-head"><div><h1>Settings</h1><p class="lede">Is the scheduler running, and are alerts getting through?</p></div></div>
+{{ m.settings_nav("health") }}
+<section aria-labelledby="h-sched">
+  <h2 id="h-sched">Scheduler</h2>
+  <dl class="meta facts">
+    <dt>Status</dt><dd>{% if not scheduler_on %}Not running in this process (use <code>expirivo check</code> from cron).{% elif last_run %}Last evaluation {{ last_run|fmt_time }}, every {{ interval // 60 }} minute{{ "s" if interval // 60 != 1 }}.{% else %}Waiting for the first evaluation.{% endif %}</dd>
+    {% if summary %}
+    <dt>Last result</dt><dd>{{ summary.items }} items, {{ summary.expired }} expired, {{ summary.due7 }} due within 7 days, {{ summary.sent }} sent, {{ summary.failed }} failed, {{ summary.source_errors }} source error{{ "s" if summary.source_errors != 1 }}.</dd>
+    {% endif %}
+    <dt>Database</dt><dd>{{ database or "connected" }}</dd>
+  </dl>
+</section>
+<section aria-labelledby="h-chan">
+  <h2 id="h-chan">Notification channels</h2>
+  {% if not channel_rows %}
+  <div class="empty"><p>No channels yet. Add one under <a href="/settings">Notifications</a>.</p></div>
+  {% else %}
+  <div class="table-wrap"><table class="stack">
+    <caption class="visually-hidden">Last delivery result per channel</caption>
+    <thead><tr><th scope="col">Channel</th><th scope="col">State</th><th scope="col">Last delivery</th></tr></thead>
+    <tbody>
+    {% for r in channel_rows %}<tr>
+      <th scope="row">{{ r.channel.name }}</th>
+      <td data-label="State">{{ "Enabled" if r.channel.enabled else "Disabled" }}</td>
+      <td data-label="Last delivery">{% if not r.last %}<span class="muted">nothing sent yet</span>{% elif r.last.status == "sent" %}<span class="result-ok">Sent</span> {{ r.last.sent_at|fmt_time }}{% else %}<span class="result-fail">Failed</span> {{ r.last.sent_at|fmt_time }}{% endif %}</td>
+    </tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</section>
+{% if failed %}
+<section aria-labelledby="h-fail">
+  <h2 id="h-fail">Recent failed deliveries</h2>
+  <div class="table-wrap"><table class="stack">
+    <caption class="visually-hidden">Failed alert deliveries, newest first</caption>
+    <thead><tr><th scope="col">When</th><th scope="col">Channel</th><th scope="col">Attempts</th><th scope="col">Error</th></tr></thead>
+    <tbody>
+    {% for a in failed %}<tr>
+      <th scope="row">{{ a.sent_at|fmt_time }}</th>
+      <td data-label="Channel">{{ a.channel.name }}</td>
+      <td data-label="Attempts">{{ a.attempts }}</td>
+      <td data-label="Error">{{ a.error or "-" }}</td>
+    </tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
+{% if target_errors %}
+<section aria-labelledby="h-tgt">
+  <h2 id="h-tgt">Probes and domains with errors</h2>
+  <ul class="plain-list">{% for t in target_errors %}<li><strong>{{ t.value }}</strong>: {{ t.last_error }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% endblock %}

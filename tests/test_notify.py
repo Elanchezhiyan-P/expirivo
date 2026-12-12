@@ -124,3 +124,47 @@ def test_build_decrypts_and_rejects_unknown(server):
     assert notify.build(ch, BOX, allow_private=True).kind == "webhook"
     with pytest.raises(ValueError):
         notify.build(Channel(name="x", kind="pager", config={}, secret_enc="", enabled=True), BOX)
+
+
+class FakeSmtp:
+    sent: list = []
+
+    def __init__(self, host, port, timeout=0):  # noqa: ANN001
+        pass
+
+    def __enter__(self):  # noqa: ANN204
+        return self
+
+    def __exit__(self, *exc):  # noqa: ANN002, ANN204
+        return False
+
+    def send_message(self, em, from_addr, to_addrs):  # noqa: ANN001
+        FakeSmtp.sent.append((em, from_addr, list(to_addrs)))
+
+
+def test_smtp_cc_and_bcc(monkeypatch):
+    monkeypatch.setattr(notify.smtplib, "SMTP", FakeSmtp)
+    FakeSmtp.sent = []
+    cfg = {
+        **GOOD,
+        "security": "none",
+        "cc": "Lead <lead@example.com>, B@example.com",
+        "bcc": "audit@example.com, lead@example.com",
+    }
+    notify.SmtpNotifier(cfg, "").send(notify.Message(subject="s", body="b"))
+    em, sender, envelope = FakeSmtp.sent[0]
+    assert sender == "a@example.com"
+    assert em["Cc"] == "Lead <lead@example.com>, B@example.com"
+    assert "audit@example.com" not in str(em)  # Bcc never appears in the headers or body
+    # no duplicates, even when the case differs or an address is in two lists
+    assert envelope == ["b@example.com", "c@example.com", "lead@example.com", "audit@example.com"]
+
+
+def test_smtp_cc_bcc_are_optional_and_validated():
+    n = notify.SmtpNotifier(GOOD, "")
+    assert n.cc == [] and n.bcc == []
+    for field in ("cc", "bcc"):
+        with pytest.raises(ValueError):
+            notify.SmtpNotifier({**GOOD, field: "not-an-address"}, "")
+        with pytest.raises(ValueError):
+            notify.SmtpNotifier({**GOOD, field: "a@example.com\r\nX: y"}, "")

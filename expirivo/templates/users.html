@@ -1,25 +1,29 @@
 {% extends "layout.html" %}
 {% block content %}
 {% import "_macros.html" as m %}
-<div class="page-head"><h1>Users</h1></div>
+<div class="page-head"><div><h1>Settings</h1><p class="lede">Who can sign in to Expirivo, and what they are allowed to do.</p></div></div>
 {{ m.settings_nav("users") }}
 {% if row_error %}<div class="alert alert-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>{{ row_error }}</div>{% endif %}
-<div class="table-wrap"><table>
+<div class="table-wrap"><table class="stack">
   <caption class="visually-hidden">User accounts</caption>
   <thead><tr><th scope="col">Username</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col">State</th><th scope="col">Actions</th></tr></thead>
   <tbody>
   {% for u in users %}<tr>
     <th scope="row">{{ u.username }}</th>
-    <td>{% if u.email %}{{ u.email }}{% else %}-{% endif %}</td>
-    <td>{{ u.role }}</td>
-    <td>{{ "Disabled" if u.disabled else "Active" }}</td>
-    <td>
+    <td data-label="Email">{% if u.email %}{{ u.email }}{% else %}-{% endif %}</td>
+    <td data-label="Role">{{ u.role }}</td>
+    <td data-label="State">{{ "Disabled" if u.disabled else "Active" }}</td>
+    <td class="cell-actions" data-label="Actions">
       <div class="actions">
         <form method="post" action="/settings/users/{{ u.id }}/role" class="inline">
           <input type="hidden" name="csrf_token" value="{{ csrf }}">
           <input type="hidden" name="role" value="{{ 'user' if u.role == 'admin' else 'admin' }}">
           <button type="submit" class="btn">Make {{ "user" if u.role == "admin" else "admin" }}</button>
         </form>
+        {% if u.totp_enabled %}<form method="post" action="/settings/users/{{ u.id }}/2fa/reset" class="inline" data-confirm="Turn off two-factor sign-in for {{ u.username }}?">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <button type="submit" class="btn">Reset two-factor</button>
+        </form>{% endif %}
         <form method="post" action="/settings/users/{{ u.id }}/status" class="inline">
           <input type="hidden" name="csrf_token" value="{{ csrf }}">
           <input type="hidden" name="disabled" value="{{ '0' if u.disabled else '1' }}">
@@ -41,7 +45,8 @@
 
 <section class="card" aria-labelledby="h-new">
   <h2 id="h-new">Add a user</h2>
-  <form method="post" action="/settings/users" novalidate>
+  <p class="desc">They sign in with this username and password, and can turn on two-factor from their Account page.</p>
+  <form method="post" action="/settings/users" novalidate class="form-grid">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <div class="field{{ ' has-error' if form.errors.username }}">
       <label for="n-u">Username</label>
@@ -69,7 +74,7 @@
       <input id="n-c" name="confirm" type="password" required autocomplete="new-password" aria-describedby="e-nc">
       <div id="e-nc">{{ m.field_error(form.errors.confirm) }}</div>
     </div>
-    <button type="submit" class="btn btn-primary">Create user</button>
+    <div class="card-foot form-wide"><button type="submit" class="btn btn-primary">Create user</button></div>
   </form>
 </section>
 {% endblock %}
