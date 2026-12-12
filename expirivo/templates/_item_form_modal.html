@@ -1,5 +1,10 @@
-<div class="modal-head">
-  <h2 id="modal-title">{% if form.editing %}Edit item{% else %}New item{% endif %}</h2>
+{% import "_macros.html" as m %}
+<div class="modal-head modal-head-rich">
+  <span class="modal-badge" aria-hidden="true">{{ m.icon("calendar") }}</span>
+  <div class="modal-titles">
+    <h2 id="modal-title">{% if form.editing %}Edit item{% else %}New item{% endif %}</h2>
+    <p>{% if form.editing %}Change what is tracked. Alerts follow the new date.{% else %}Track a certificate, domain, key or contract and get alerted before it expires.{% endif %}</p>
+  </div>
   <button type="button" class="modal-x" data-close aria-label="Close">&times;</button>
 </div>
 {% include "_item_form.html" %}

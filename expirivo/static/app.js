@@ -465,29 +465,20 @@
     t.setAttribute("aria-label", show ? "Hide password" : "Show password");
   });
 
-  // ---- appearance: choose a skin (kept in this browser) ----
+  // ---- appearance: choose a style (kept in this browser) ----
   var skin = document.getElementById("skin-select");
   if (skin) {
-    skin.value = document.documentElement.getAttribute("data-skin") === "sunrise" ? "sunrise" : "vault";
+    var cur = document.documentElement.getAttribute("data-skin");
+    skin.value = Array.prototype.some.call(skin.options, function (o) { return o.value === cur; }) ? cur : "vault";
     skin.addEventListener("change", function () {
-      var sunrise = skin.value === "sunrise";
-      if (sunrise) { document.documentElement.setAttribute("data-skin", "sunrise"); } else { document.documentElement.removeAttribute("data-skin"); }
-      try { if (sunrise) { localStorage.setItem("expirivo-skin", "sunrise"); } else { localStorage.removeItem("expirivo-skin"); } } catch (e) {}
+      var custom = skin.value !== "vault";
+      if (custom) { document.documentElement.setAttribute("data-skin", skin.value); } else { document.documentElement.removeAttribute("data-skin"); }
+      try { if (custom) { localStorage.setItem("expirivo-skin", skin.value); } else { localStorage.removeItem("expirivo-skin"); } } catch (e) {}
     });
   }
 
-  // ---- appearance: colour mode, accent, text size and spacing (kept in this browser) ----
+  // ---- appearance: text size (kept in this browser) ----
   var root = document.documentElement;
-  var mode = document.getElementById("mode-select");
-  if (mode) {
-    mode.value = root.getAttribute("data-theme") || "system";
-    mode.addEventListener("change", function () {
-      if (mode.value === "system") { root.removeAttribute("data-theme"); } else { root.setAttribute("data-theme", mode.value); }
-      try { if (mode.value === "system") { localStorage.removeItem("expirivo-theme"); } else { localStorage.setItem("expirivo-theme", mode.value); } } catch (e) {}
-      var tb = document.getElementById("theme-toggle");
-      if (tb) { syncToggle(tb); }
-    });
-  }
   document.querySelectorAll("select[data-pref]").forEach(function (sel) {
     var name = sel.getAttribute("data-pref");
     sel.value = root.getAttribute("data-" + name) || "";

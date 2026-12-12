@@ -12,6 +12,22 @@
 {%- elif name == "empty" %}<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/>
 {%- elif name == "search" %}<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/>
 {%- elif name == "signout" %}<path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M16 8l4 4-4 4M20 12H9"/>
+{%- elif name == "t-certificate" %}<path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/>
+{%- elif name == "t-domain" %}<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/>
+{%- elif name == "t-api_key" %}<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 6l3 3M14 8l2 2"/>
+{%- elif name == "t-client_secret" %}<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 15v2"/>
+{%- elif name == "t-license" %}<path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4V8z"/><path d="M13 7v2M13 11v2M13 15v2"/>
+{%- elif name == "t-subscription" %}<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>
+{%- elif name == "t-contract" %}<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>
+{%- elif name == "t-other" %}<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><path d="M16.5 13v7M13 16.5h7"/>
+{%- elif name == "calendar" %}<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/>
+{%- elif name == "tag" %}<path d="M3 12V4h8l9 9-8 8-9-9z"/><circle cx="7.5" cy="8.5" r="1.2"/>
+{%- elif name == "link" %}<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>
+{%- elif name == "mail" %}<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 7l9 6 9-6"/>
+{%- elif name == "coins" %}<circle cx="12" cy="12" r="9"/><path d="M14.5 9.2c-.6-.8-1.5-1.2-2.5-1.2-1.4 0-2.5.8-2.5 2s1 1.7 2.5 2 2.5.8 2.5 2-1.1 2-2.5 2c-1 0-1.9-.4-2.5-1.2M12 6.5V8M12 16v1.5"/>
+{%- elif name == "bell" %}<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4l2-2z"/><path d="M10 21a2 2 0 0 0 4 0"/>
+{%- elif name == "note" %}<path d="M5 4h14v12l-4 4H5V4z"/><path d="M15 20v-4h4M8 9h8M8 13h5"/>
+{%- elif name == "name" %}<path d="M4 7V5h16v2M12 5v14M9 19h6"/>
 {%- elif name == "renew" %}<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>
 {%- elif name == "edit" %}<path d="M4 20h4L18 10l-4-4L4 16v4zM13.5 6.5l4 4"/>
 {%- elif name == "theme" %}<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>
@@ -29,6 +45,8 @@
 {% macro field_error(msg) -%}
 {% if msg %}<p class="field-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>{{ msg }}</p>{% endif %}
 {%- endmacro %}
+
+{% macro type_icon(t) -%}{{ icon("t-" ~ t) }}{%- endmacro %}
 
 {% macro item_row(v, show_tags, select=false, can_edit=true) -%}
 <tr class="row-{{ v.status }}">

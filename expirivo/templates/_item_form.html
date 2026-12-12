@@ -1,106 +1,103 @@
 {% import "_macros.html" as m %}
-<form id="item-form" method="post" action="{% if form.editing %}/items/{{ form.id }}{% else %}/items{% endif %}"
+<form id="item-form" class="item-form" method="post" action="{% if form.editing %}/items/{{ form.id }}{% else %}/items{% endif %}"
       hx-post="{% if form.editing %}/items/{{ form.id }}{% else %}/items{% endif %}" hx-target="#item-form" hx-swap="outerHTML" novalidate>
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
   {% if form.errors %}<div class="alert alert-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>Fix the highlighted fields and try again.</div>{% endif %}
 
   <div class="field{% if form.errors.get('name') %} has-error{% endif %}">
     <label for="if-name">Name</label>
-    <input id="if-name" name="name" value="{{ form.name }}" required maxlength="200" autocomplete="off" autofocus
-           aria-describedby="e-name"{% if form.errors.get('name') %} aria-invalid="true"{% endif %}>
+    <div class="input-icon">{{ m.icon("name") }}<input id="if-name" name="name" value="{{ form.name }}" required maxlength="200" autocomplete="off" autofocus placeholder="api.example.com, Stripe key, Datadog licence..."
+           aria-describedby="e-name"{% if form.errors.get('name') %} aria-invalid="true"{% endif %}></div>
     <div id="e-name">{{ m.field_error(form.errors.get('name')) }}</div>
   </div>
 
-  <div class="field-row">
   <fieldset class="field type-field{% if form.errors.get('type') %} has-error{% endif %}">
     <legend>Type</legend>
     <div class="type-grid">
-      {% for t in types %}<label class="type-opt"><input type="radio" name="type" value="{{ t }}"{% if t == form.type %} checked{% endif %}><span class="type-card"><span class="type-ico">{{ {"certificate": "TLS", "domain": "www", "api_key": "KEY", "client_secret": "ID", "license": "LIC", "subscription": "SUB", "contract": "DOC"}.get(t, "...") }}</span><span class="type-name">{{ t|type_label }}</span></span></label>{% endfor %}
+      {% for t in types %}<label class="type-opt"><input type="radio" name="type" value="{{ t }}"{% if t == form.type %} checked{% endif %}><span class="type-card"><span class="type-ico t-{{ t }}">{{ m.type_icon(t) }}</span><span class="type-name">{{ t|type_label }}</span></span></label>{% endfor %}
     </div>
     <div id="e-type">{{ m.field_error(form.errors.get('type')) }}</div>
   </fieldset>
-  </div>
-  <div class="field-row">
-  <div class="field{% if form.errors.get('expiry_date') %} has-error{% endif %}">
-    <label for="if-expiry">Expiry date</label>
-    <input id="if-expiry" name="expiry_date" type="date" value="{{ form.expiry_date }}" required
-           aria-describedby="h-expiry e-expiry"{% if form.errors.get('expiry_date') %} aria-invalid="true"{% endif %}>
-    <div class="chips" role="group" aria-label="Quick dates">
-      <button type="button" class="chip" data-add-days="30" data-target="#if-expiry">+30 days</button>
-      <button type="button" class="chip" data-add-days="90" data-target="#if-expiry">+90 days</button>
-      <button type="button" class="chip" data-add-days="180" data-target="#if-expiry">+6 months</button>
-      <button type="button" class="chip" data-add-days="365" data-target="#if-expiry">+1 year</button>
-    </div>
-    <p id="h-expiry" class="hint">An item that expires today still counts as active.</p>
-    <div id="e-expiry">{{ m.field_error(form.errors.get('expiry_date')) }}</div>
-  </div>
 
-  </div>
   <div class="field-row">
-  <div class="field{% if form.errors.get('owner') %} has-error{% endif %}">
-    <label for="if-owner">Owner</label>
-    <input id="if-owner" name="owner" value="{{ form.owner }}" maxlength="100" aria-describedby="h-owner e-owner" list="owner-options" autocomplete="off">
-    <datalist id="owner-options">{% for o in owner_options %}<option value="{{ o }}">{% endfor %}</datalist>
-    <p id="h-owner" class="hint">A person or a team. Pick a user to alert them by email.</p>
-    <div id="e-owner">{{ m.field_error(form.errors.get('owner')) }}</div>
+    <div class="field{% if form.errors.get('expiry_date') %} has-error{% endif %}">
+      <label for="if-expiry">Expiry date</label>
+      <div class="input-icon">{{ m.icon("calendar") }}<input id="if-expiry" name="expiry_date" type="date" value="{{ form.expiry_date }}" required
+             aria-describedby="h-expiry e-expiry"{% if form.errors.get('expiry_date') %} aria-invalid="true"{% endif %}></div>
+      <div class="chips" role="group" aria-label="Quick dates">
+        <button type="button" class="chip" data-add-days="30" data-target="#if-expiry">+30 days</button>
+        <button type="button" class="chip" data-add-days="90" data-target="#if-expiry">+90 days</button>
+        <button type="button" class="chip" data-add-days="180" data-target="#if-expiry">+6 months</button>
+        <button type="button" class="chip" data-add-days="365" data-target="#if-expiry">+1 year</button>
+      </div>
+      <p id="h-expiry" class="hint">An item that expires today still counts as active.</p>
+      <div id="e-expiry">{{ m.field_error(form.errors.get('expiry_date')) }}</div>
+    </div>
+
+    <div class="field{% if form.errors.get('owner') %} has-error{% endif %}">
+      <label for="if-owner">Owner</label>
+      <div class="input-icon">{{ m.icon("account") }}<input id="if-owner" name="owner" value="{{ form.owner }}" maxlength="100" aria-describedby="h-owner e-owner" list="owner-options" autocomplete="off" placeholder="Person or team"></div>
+      <datalist id="owner-options">{% for o in owner_options %}<option value="{{ o }}">{% endfor %}</datalist>
+      <p id="h-owner" class="hint">Pick a user to alert them by email.</p>
+      <div id="e-owner">{{ m.field_error(form.errors.get('owner')) }}</div>
+    </div>
   </div>
 
   <div class="field{% if form.errors.get('tags') %} has-error{% endif %}">
     <label for="if-tags">Tags</label>
-    <input id="if-tags" name="tags" value="{{ form.tags }}" aria-describedby="h-tags e-tags">
+    <div class="input-icon">{{ m.icon("tag") }}<input id="if-tags" name="tags" value="{{ form.tags }}" aria-describedby="h-tags e-tags" placeholder="production, payments"></div>
     {% if all_tags %}<div class="chips" role="group" aria-label="Existing tags">{% for t in all_tags[:12] %}<button type="button" class="chip" data-add-tag="{{ t }}" data-target="#if-tags">{{ t }}</button>{% endfor %}</div>{% endif %}
     <p id="h-tags" class="hint">Comma separated, for example: production, payments.</p>
     <div id="e-tags">{{ m.field_error(form.errors.get('tags')) }}</div>
   </div>
 
-  </div>
   <details class="more"{% if form.errors.get('renewal_link') or form.errors.get('thresholds') or form.errors.get('notes') or form.errors.get('owner_email') or form.errors.get('cost') or form.errors.get('currency') or form.renewal_link or form.thresholds or form.notes or form.owner_email or form.cost %} open{% endif %}>
-    <summary>More options</summary>
-  <div class="field{% if form.errors.get('owner_email') %} has-error{% endif %}">
-    <label for="if-oemail">Owner email</label>
-    <input id="if-oemail" name="owner_email" type="email" value="{{ form.owner_email }}" maxlength="254" aria-describedby="h-oemail e-oemail" autocomplete="off">
-    <p id="h-oemail" class="hint">Alerts for this item are also emailed here. Filled in for you when the owner is a user with an email.</p>
-    <div id="e-oemail">{{ m.field_error(form.errors.get('owner_email')) }}</div>
-  </div>
+    <summary>More options <span class="more-hint">cost, owner email, renewal link, alerts, notes</span></summary>
 
-  <div class="field-row">
-    <div class="field{% if form.errors.get('cost') %} has-error{% endif %}">
-      <label for="if-cost">Renewal cost</label>
-      <input id="if-cost" name="cost" value="{{ form.cost }}" inputmode="decimal" placeholder="1200.00" aria-describedby="e-cost">
-      <div id="e-cost">{{ m.field_error(form.errors.get('cost')) }}</div>
+    <div class="field-row">
+      <div class="field{% if form.errors.get('cost') %} has-error{% endif %}">
+        <label for="if-cost">Renewal cost</label>
+        <div class="input-icon">{{ m.icon("coins") }}<input id="if-cost" name="cost" value="{{ form.cost }}" inputmode="decimal" placeholder="1200.00" aria-describedby="e-cost"></div>
+        <div id="e-cost">{{ m.field_error(form.errors.get('cost')) }}</div>
+      </div>
+      <div class="field{% if form.errors.get('currency') %} has-error{% endif %}">
+        <label for="if-cur">Currency</label>
+        <input id="if-cur" name="currency" value="{{ form.currency }}" maxlength="3" list="currency-options" placeholder="USD" autocomplete="off" aria-describedby="e-cur">
+        <datalist id="currency-options">{% for cur in ("USD", "EUR", "GBP", "INR", "AUD", "CAD", "CHF", "JPY", "SGD", "AED", "ZAR", "BRL", "SEK", "NOK", "DKK", "NZD") %}<option value="{{ cur }}">{% endfor %}</datalist>
+        <div id="e-cur">{{ m.field_error(form.errors.get('currency')) }}</div>
+      </div>
     </div>
-    <div class="field{% if form.errors.get('currency') %} has-error{% endif %}">
-      <label for="if-cur">Currency</label>
-      <input id="if-cur" name="currency" value="{{ form.currency }}" maxlength="3" list="currency-options" placeholder="USD" autocomplete="off" aria-describedby="e-cur">
-      <datalist id="currency-options">{% for cur in ("USD", "EUR", "GBP", "INR", "AUD", "CAD", "CHF", "JPY", "SGD", "AED", "ZAR", "BRL", "SEK", "NOK", "DKK", "NZD") %}<option value="{{ cur }}">{% endfor %}</datalist>
-      <div id="e-cur">{{ m.field_error(form.errors.get('currency')) }}</div>
+
+    <div class="field{% if form.errors.get('owner_email') %} has-error{% endif %}">
+      <label for="if-oemail">Owner email</label>
+      <div class="input-icon">{{ m.icon("mail") }}<input id="if-oemail" name="owner_email" type="email" value="{{ form.owner_email }}" maxlength="254" aria-describedby="h-oemail e-oemail" autocomplete="off" placeholder="owner@example.com"></div>
+      <p id="h-oemail" class="hint">Alerts for this item are also emailed here. Filled in for you when the owner is a user with an email.</p>
+      <div id="e-oemail">{{ m.field_error(form.errors.get('owner_email')) }}</div>
     </div>
-  </div>
 
-  <div class="field{% if form.errors.get('renewal_link') %} has-error{% endif %}">
-    <label for="if-link">Renewal link</label>
-    <input id="if-link" name="renewal_link" type="url" value="{{ form.renewal_link }}" maxlength="500" aria-describedby="e-link">
-    <div id="e-link">{{ m.field_error(form.errors.get('renewal_link')) }}</div>
-  </div>
+    <div class="field{% if form.errors.get('renewal_link') %} has-error{% endif %}">
+      <label for="if-link">Renewal link</label>
+      <div class="input-icon">{{ m.icon("link") }}<input id="if-link" name="renewal_link" type="url" value="{{ form.renewal_link }}" maxlength="500" aria-describedby="e-link" placeholder="https://vendor.example.com/renew"></div>
+      <div id="e-link">{{ m.field_error(form.errors.get('renewal_link')) }}</div>
+    </div>
 
-  <div class="field{% if form.errors.get('thresholds') %} has-error{% endif %}">
-    <label for="if-thr">Alert thresholds (days before expiry)</label>
-    <input id="if-thr" name="thresholds" value="{{ form.thresholds }}" aria-describedby="h-thr e-thr" inputmode="numeric">
-    <p id="h-thr" class="hint">Leave empty to use the default thresholds.</p>
-    <div id="e-thr">{{ m.field_error(form.errors.get('thresholds')) }}</div>
-  </div>
+    <div class="field{% if form.errors.get('thresholds') %} has-error{% endif %}">
+      <label for="if-thr">Alert thresholds (days before expiry)</label>
+      <div class="input-icon">{{ m.icon("bell") }}<input id="if-thr" name="thresholds" value="{{ form.thresholds }}" aria-describedby="h-thr e-thr" inputmode="numeric" placeholder="30,14,7,1"></div>
+      <p id="h-thr" class="hint">Leave empty to use the default thresholds.</p>
+      <div id="e-thr">{{ m.field_error(form.errors.get('thresholds')) }}</div>
+    </div>
 
-  <div class="field{% if form.errors.get('notes') %} has-error{% endif %}">
-    <label for="if-notes">Notes</label>
-    <textarea id="if-notes" name="notes" rows="4" maxlength="2000" aria-describedby="h-notes e-notes">{{ form.notes }}</textarea>
-    <p id="h-notes" class="hint">Never paste secret values here. Expirivo stores metadata only.</p>
-    <div id="e-notes">{{ m.field_error(form.errors.get('notes')) }}</div>
-  </div>
-
+    <div class="field{% if form.errors.get('notes') %} has-error{% endif %}">
+      <label for="if-notes">Notes</label>
+      <textarea id="if-notes" name="notes" rows="3" maxlength="2000" aria-describedby="h-notes e-notes">{{ form.notes }}</textarea>
+      <p id="h-notes" class="hint">Never paste secret values here. Expirivo stores metadata only.</p>
+      <div id="e-notes">{{ m.field_error(form.errors.get('notes')) }}</div>
+    </div>
   </details>
 
-  <div class="actions">
-    <button type="submit" class="btn btn-primary">{% if form.editing %}Save changes{% else %}Create item{% endif %}</button>
+  <div class="actions form-actions">
     <a class="btn" href="{% if form.editing %}/items/{{ form.id }}{% else %}/items{% endif %}" data-close>Cancel</a>
+    <button type="submit" class="btn btn-primary">{% if form.editing %}Save changes{% else %}Create item{% endif %}</button>
   </div>
 </form>
