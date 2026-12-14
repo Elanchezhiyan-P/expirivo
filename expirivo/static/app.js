@@ -452,6 +452,70 @@
     });
   }
 
+  // ---- item form: show the fields that belong to the chosen type ----
+  var typeBox = document.getElementById("type-fields");
+  if (typeBox) {
+    var applyType = function (radio) {
+      typeBox.querySelectorAll(".tf").forEach(function (fs) {
+        var on = fs.getAttribute("data-for") === radio.value && fs.querySelector(".field");
+        fs.hidden = !on;
+        fs.disabled = !on;
+      });
+      var nameIn = document.getElementById("if-name");
+      if (nameIn && radio.getAttribute("data-hint")) { nameIn.placeholder = radio.getAttribute("data-hint"); }
+      var more = document.querySelector("#item-form details.more");
+      if (more && radio.getAttribute("data-cost")) { more.open = true; }
+    };
+    document.querySelectorAll('#item-form input[name="type"]').forEach(function (r) {
+      r.addEventListener("change", function () { if (r.checked) { applyType(r); } });
+    });
+  }
+
+  // ---- item form: picking an owner who is a user fills in their email ----
+  var ownerIn = document.getElementById("if-owner");
+  var ownerMail = document.getElementById("if-oemail");
+  var people = document.getElementById("owner-people");
+  if (ownerIn && ownerMail && people) {
+    var filled = ownerMail.value;
+    var match = function () {
+      var key = ownerIn.value.trim().toLowerCase().replace(/\s+/g, " ");
+      if (!key) { return ""; }
+      var dotted = key.replace(/ /g, ".");
+      var found = "";
+      people.querySelectorAll("li").forEach(function (li) {
+        var name = li.getAttribute("data-name").toLowerCase();
+        var mail = li.getAttribute("data-email").toLowerCase();
+        if (!found && (key === name || key === mail || dotted === name || dotted === mail.split("@")[0])) { found = li.getAttribute("data-email"); }
+      });
+      return found;
+    };
+    ownerIn.addEventListener("input", function () {
+      var m = match();
+      if (m && (ownerMail.value === "" || ownerMail.value === filled)) { ownerMail.value = m; filled = m; }
+    });
+  }
+
+  // ---- home screen: Cards, Briefing, Heatmap or Radar (a cookie, so the server renders the right one) ----
+  function setHome(v) {
+    document.cookie = "expirivo_home=" + encodeURIComponent(v) + "; path=/; max-age=31536000; samesite=lax";
+  }
+  document.addEventListener("click", function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest("[data-home]") : null;
+    if (b) { setHome(b.getAttribute("data-home")); window.location.reload(); }
+  });
+  var homeSel = document.getElementById("home-select");
+  if (homeSel) {
+    var hm = document.cookie.match(/(?:^|; )expirivo_home=([a-z]+)/);
+    homeSel.value = hm ? hm[1] : "cards";
+    homeSel.addEventListener("change", function () { setHome(homeSel.value); });
+  }
+
+  // ---- a select marked data-autosubmit saves as soon as it changes ----
+  document.addEventListener("change", function (ev) {
+    var t = ev.target;
+    if (t && t.matches && t.matches("select[data-autosubmit]") && t.form) { t.form.requestSubmit(); }
+  });
+
   // ---- show or hide a password field ----
   document.addEventListener("click", function (ev) {
     var t = ev.target;
@@ -487,6 +551,19 @@
       try { if (sel.value) { localStorage.setItem("expirivo-" + name, sel.value); } else { localStorage.removeItem("expirivo-" + name); } } catch (e) {}
     });
   });
+
+  // ---- items: remember the List or Board choice in this browser ----
+  document.querySelectorAll(".view-switch a").forEach(function (a) {
+    a.addEventListener("click", function () {
+      try { localStorage.setItem("expirivo-view", a.href.indexOf("view=board") !== -1 ? "board" : "list"); } catch (e) {}
+    });
+  });
+  try {
+    if (window.location.pathname === "/items" && document.querySelector(".view-switch") && !/[?&]view=/.test(window.location.search) &&
+        localStorage.getItem("expirivo-view") === "board") {
+      window.location.replace("/items?" + (window.location.search ? window.location.search.slice(1) + "&" : "") + "view=board");
+    }
+  } catch (e) {}
 
   // ---- phone layout: filters fold away until asked for ----
   document.addEventListener("click", function (ev) {

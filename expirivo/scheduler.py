@@ -202,6 +202,7 @@ class Scheduler:
             s.items = len(items)
             owner_mail = repo.get_setting(db, SETTING_OWNER_EMAILS, "1") != "0"
             smtp = next(((i, n, nt) for i, n, nt, _o in targets if isinstance(nt, notify.SmtpNotifier)), None)
+            owner_cache: dict[str, str] = {}
             today: date = self.clock().astimezone(self.zone).date()
             for item in items:
                 res = evaluate(item.expiry_date, today, effective_thresholds(item.threshold_list, defaults))
@@ -226,18 +227,26 @@ class Scheduler:
                         repo.record_alert(db, item.id, res.threshold, item.expiry_date, ch_id, c.ALERT_FAILED, str(e))
                         s.failed += 1
                         log.warning("alert delivery failed item=%d channel=%s err=%s", item.id, ch_name, e)
-                if owner_mail and smtp and item.owner_email.strip():
-                    self._email_owner(db, item, res, smtp, s)
+                if owner_mail and smtp:
+                    who = item.owner_email.strip() or self._owner_address(db, item.owner, owner_cache)
+                    if who:
+                        self._email_owner(db, item, res, smtp, s, who)
                 db.commit()  # persist after each item so a crash never loses delivery records
             self._digest(db, items, targets, today, s)
             db.commit()
         self.last_run_at, self.last_summary = self.clock(), s
         return s
 
-    def _email_owner(self, db: Session, item: Item, res: Result, smtp: tuple, s: Summary) -> None:
+    @staticmethod
+    def _owner_address(db: Session, owner: str, cache: dict[str, str]) -> str:
+        """The email of the user an owner name refers to (looked up once per run)."""
+        if owner not in cache:
+            cache[owner] = repo.resolve_owner_email(db, owner) if owner.strip() else ""
+        return cache[owner]
+
+    def _email_owner(self, db: Session, item: Item, res: Result, smtp: tuple, s: Summary, who: str) -> None:
         """Send the alert straight to the item's owner through the first email channel, once per threshold."""
         ch_id, ch_name, notifier = smtp
-        who = item.owner_email.strip()
         key = who.lower()
         if repo.alert_state(db, item.id, res.threshold, item.expiry_date, ch_id, key) == c.ALERT_SENT:
             return

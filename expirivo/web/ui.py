@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import logging
+import math
 import threading
+from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -14,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from .. import constants as c
 from .. import notify, repo, secretbox
-from ..engine import STATUSES, Status, effective_thresholds
+from ..engine import STATUSES, Status, effective_thresholds, status_for_days
 from ..models import User
 from ..repo import ConflictError, ListFilter
 from ..scheduler import (
@@ -357,6 +359,109 @@ def logout(request: Request, db: Session = Depends(get_db), _u: User | None = De
 # -------------------------------------------------------------- dashboard
 
 
+HOME_LAYOUTS = ("cards", "briefing", "heatmap", "radar")
+HOME_COOKIE = "expirivo_home"
+
+
+def _heatmap(db: Session, t: date) -> dict:
+    """A year ahead as a grid of days (weeks as columns, Monday first), shaded by how many items expire."""
+    start = t - timedelta(days=t.weekday())
+    end = start + timedelta(days=53 * 7 - 1)
+    by_day: dict[date, list] = {}
+    for v in view_items(repo.items_between(db, start, end), t):
+        by_day.setdefault(v.item.expiry_date, []).append(v)
+    cells, months = [], []
+    last_month = None
+    for w in range(53):
+        for dow in range(7):
+            d = start + timedelta(days=w * 7 + dow)
+            vs = by_day.get(d, [])
+            n = len(vs)
+            level = 0 if n == 0 else 1 if n == 1 else 2 if n == 2 else 3 if n <= 4 else 4
+            cells.append(
+                {
+                    "x": w * 16,
+                    "y": dow * 16,
+                    "iso": d.isoformat(),
+                    "ym": d.strftime("%Y-%m"),
+                    "level": level,
+                    "today": d == t,
+                    "past": d < t,
+                    "title": f"{d:%a %d %b %Y}: " + (", ".join(v.item.name for v in vs[:4]) if vs else "nothing due"),
+                    "worst": vs[0].status.value if vs else "",
+                }
+            )
+        first = start + timedelta(days=w * 7)
+        if first.month != last_month and (w == 0 or first.day <= 7):
+            months.append({"x": w * 16, "label": first.strftime("%b")})
+        last_month = first.month
+    return {"cells": cells, "months": months, "width": 53 * 16, "total": sum(len(v) for v in by_day.values())}
+
+
+def _radar(db: Session, t: date) -> dict:
+    """Items as dots on rings: the nearer to the centre, the sooner they expire."""
+    cx = cy = 280
+    views = view_items(repo.items_between(db, t - timedelta(days=45), t + timedelta(days=365))[:90], t)
+    n = max(len(views), 1)
+    dots = []
+    for i, v in enumerate(views):
+        r = 34 + min(-v.days, 45) / 45 * 22 if v.days < 0 else 70 + 190 * math.sqrt(min(v.days, 365) / 365)
+        ang = math.radians(-90 + i * 360 / n + (i % 3) * 4)
+        dots.append(
+            {
+                "x": round(cx + r * math.cos(ang), 1),
+                "y": round(cy + r * math.sin(ang), 1),
+                "status": v.status.value,
+                "id": v.item.id,
+                "name": v.item.name,
+                "when": v.days_text,
+            }
+        )
+    rings = [
+        {"r": round(70 + 190 * math.sqrt(d / 365), 1), "label": label}
+        for d, label in ((7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"))
+    ]
+    return {"dots": dots, "rings": rings, "cx": cx, "cy": cy, "count": len(dots)}
+
+
+def _strip(db: Session, t: date) -> list[dict]:
+    """The next 14 days, one cell per day with how many items expire."""
+    by_day: dict[date, list] = {}
+    for v in view_items(repo.items_between(db, t, t + timedelta(days=13)), t):
+        by_day.setdefault(v.item.expiry_date, []).append(v)
+    out = []
+    for i in range(14):
+        d = t + timedelta(days=i)
+        vs = by_day.get(d, [])
+        out.append(
+            {
+                "iso": d.isoformat(),
+                "dow": d.strftime("%a"),
+                "num": d.day,
+                "today": i == 0,
+                "count": len(vs),
+                "status": vs[0].status.value if vs else "",
+                "names": ", ".join(v.item.name for v in vs[:3]),
+            }
+        )
+    return out
+
+
+def _owners_load(db: Session, t: date) -> list[dict]:
+    """Who owns how many items, with the most urgent status among them."""
+    count: Counter[str] = Counter()
+    worst: dict[str, int] = {}
+    for item in repo.all_items(db):
+        key = item.owner.strip() or "Unassigned"
+        count[key] += 1
+        days = (item.expiry_date - t).days
+        worst[key] = min(worst.get(key, days), days)
+    rows = []
+    for owner, n in count.most_common(6):
+        rows.append({"owner": owner, "count": n, "status": status_for_days(worst[owner]).value, "days": worst[owner]})
+    return rows
+
+
 @router.get("/")
 def dashboard(request: Request, db: Session = Depends(get_db), user: User = Depends(require_user)):
     t = today(request)
@@ -370,21 +475,57 @@ def dashboard(request: Request, db: Session = Depends(get_db), user: User = Depe
     summary = repo.expiry_summary(db, t)
     peak = max([n for _, n in summary["months"]] + [1])
     by_month = [
-        {"label": d.strftime("%b %Y" if d.month == 1 or i == 0 else "%b"), "count": n, "w": round(n * 100 / peak, 1)}
+        {
+            "label": d.strftime("%b"),
+            "year": d.strftime("%Y") if d.month == 1 or i == 0 else "",
+            "ym": d.strftime("%Y-%m"),
+            "count": n,
+            "h": max(round(n * 100 / peak, 1), 8.0) if n else 0.0,
+            "w": round(n * 100 / peak, 1),
+        }
         for i, (d, n) in enumerate(summary["months"])
     ]
     top = max([n for _, n in summary["types"]] + [1])
     by_type = [
         {"label": c.type_label(k), "count": n, "w": round(n * 100 / top, 1), "type": k} for k, n in summary["types"]
     ]
+    views = view_items(nxt, t)
+    attention = [v for v in views if v.status in (STATUSES[0], STATUSES[1])][:2]
+    recent_alerts = repo.alert_page(db, "", 1, 5)[0] if user.is_admin else []
+    healthy = counts[STATUSES[3]]
+    home = request.cookies.get(HOME_COOKIE, "cards")
+    home = home if home in HOME_LAYOUTS else "cards"
+    extra: dict = {}
+    if home == "cards":
+        extra["strip"] = _strip(db, t)
+        extra["owners_load"] = _owners_load(db, t)
+    elif home == "briefing":
+        groups: dict[str, list] = {"now": [], "month": [], "later": []}
+        for v in view_items(repo.list_items(db, ListFilter(sort="expiry", page_size=60, today=t))[0], t):
+            groups["now" if v.days <= 7 else "month" if v.days <= 30 else "later"].append(v)
+        extra["groups"] = groups
+    elif home == "heatmap":
+        extra["heat"] = _heatmap(db, t)
+    else:
+        extra["radar"] = _radar(db, t)
     return render(
         request,
-        "dashboard.html",
+        {
+            "cards": "dashboard.html",
+            "briefing": "dashboard_briefing.html",
+            "heatmap": "dashboard_heatmap.html",
+            "radar": "dashboard_radar.html",
+        }[home],
         "Dashboard",
         "dashboard",
+        home=home,
+        **extra,
+        attention=attention,
+        recent_alerts=recent_alerts,
+        health_pct=round(healthy * 100 / total) if total else 0,
         tiles=tiles,
         total=total,
-        next_items=view_items(nxt, t),
+        next_items=views,
         greeting=greeting,
         urgent=urgent,
         expired_count=counts[STATUSES[0]],
@@ -403,7 +544,8 @@ def dashboard(request: Request, db: Session = Depends(get_db), user: User = Depe
 # ------------------------------------------------------------------ items
 
 
-def _item_form_fields(
+async def _item_form_fields(
+    request: Request,
     name: str = Form(""),
     type: str = Form("certificate"),
     owner: str = Form(""),  # noqa: A002
@@ -416,7 +558,10 @@ def _item_form_fields(
     cost: str = Form(""),
     currency: str = Form(""),
 ) -> ItemForm:
+    posted = await request.form()
+    attrs = {k[5:]: str(val) for k, val in posted.items() if k.startswith("attr_")}
     return ItemForm(
+        attrs=attrs,
         name=name,
         type=type,
         owner=owner,
@@ -458,12 +603,28 @@ def parse_filter(request: Request, t: date, user: User | None = None) -> ListFil
     return f
 
 
+BOARD_LIMIT = 100
+LANES = (
+    ("overdue", "Overdue", "Already expired"),
+    ("week", "This week", "Within 7 days"),
+    ("month", "This month", "8 to 30 days"),
+    ("later", "Later", "More than 30 days"),
+)
+
+
+def _lanes(views: list) -> list[dict]:
+    """Group item views into the urgency lanes of the board view."""
+    buckets: dict[str, list] = {key: [] for key, _, _ in LANES}
+    for v in views:
+        key = "overdue" if v.days < 0 else "week" if v.days <= 7 else "month" if v.days <= 30 else "later"
+        buckets[key].append(v)
+    return [{"key": k, "label": label, "hint": hint, "views": buckets[k]} for k, label, hint in LANES]
+
+
 def _fill_owner_email(db: Session, form: ItemForm) -> None:
-    """If the owner is the username of someone with an email address and none was typed, use theirs."""
+    """If the owner names a user who has an email address and none was typed, use theirs."""
     if form.owner.strip() and not form.owner_email.strip():
-        match = repo.get_user_by_username(db, form.owner.strip())
-        if match is not None and match.email:
-            form.owner_email = match.email
+        form.owner_email = repo.resolve_owner_email(db, form.owner)
 
 
 @router.get("/items")
@@ -471,13 +632,16 @@ def item_list(request: Request, db: Session = Depends(get_db), user: User = Depe
     q = request.query_params
     t = today(request)
     f = parse_filter(request, t, user)
+    board = q.get("view") == "board"
+    if board:  # the board shows one screenful per lane instead of pages
+        f.page, f.page_size, f.sort = 1, BOARD_LIMIT, "expiry"
     items, total = repo.list_items(db, f)
     pages = max((total + PAGE_SIZE - 1) // PAGE_SIZE, 1)
-    if f.page > pages:  # out of range: show the last page
+    if not board and f.page > pages:  # out of range: show the last page
         f.page = pages
         items, total = repo.list_items(db, f)
     owners, tag_list = repo.facets(db)
-    base = {k: q[k] for k in ("q", "type", "tag", "owner", "status", "mine", "archived") if q.get(k)}
+    base = {k: q[k] for k in ("q", "type", "tag", "owner", "status", "mine", "archived", "view") if q.get(k)}
     base["sort"] = f.sort
 
     def url(page: int) -> str:
@@ -508,6 +672,9 @@ def item_list(request: Request, db: Session = Depends(get_db), user: User = Depe
         "statuses": STATUSES,
         "filtered": bool(f.q or f.type or f.tag or f.owner or f.status or f.mine_names or f.archived),
         "archived_view": f.archived,
+        "view": "board" if board else "list",
+        "lanes": _lanes(view_items(items, t)) if board else [],
+        "board_cut": board and total > BOARD_LIMIT,
         "mine": bool(f.mine_names),
         "sort_links": sort_links,
         "filter_query": filter_query,
@@ -516,16 +683,24 @@ def item_list(request: Request, db: Session = Depends(get_db), user: User = Depe
         "export_url": "/items/export.csv" + ("?" + filter_query if filter_query else ""),
     }
     if is_htmx(request):
-        return fragment(request, "_items_table.html", **ctx)
+        return fragment(request, "_items_board.html" if board else "_items_table.html", **ctx)
     return render(request, "items.html", "Items", "items", **ctx)
 
 
 def _form_ctx(db: Session) -> dict:
     """Suggestions for the item form: existing tags, and owner names (people first, then owners already in use)."""
     owners, tags = repo.facets(db)
-    people = [u.username for u in repo.list_users(db) if not u.disabled]
-    options = sorted({*people, *owners}, key=str.lower)
-    return {"all_tags": tags, "owner_options": options}
+    users = [u for u in repo.list_users(db) if not u.disabled]
+    options = sorted({*(u.username for u in users), *owners}, key=str.lower)
+    people = [{"name": u.username, "email": u.email} for u in users if u.email]
+    return {
+        "all_tags": tags,
+        "owner_options": options,
+        "owner_people": people,
+        "type_fields": c.TYPE_FIELDS,
+        "name_hints": c.NAME_HINTS,
+        "cost_types": c.COST_TYPES,
+    }
 
 
 def _form_response(
@@ -590,6 +765,11 @@ def item_detail(item_id: int, request: Request, db: Session = Depends(get_db), u
         item.name,
         "items",
         v=v,
+        details=[
+            (spec["label"], item.attrs[spec["key"]])
+            for spec in c.TYPE_FIELDS.get(item.type, [])
+            if (item.attrs or {}).get(spec["key"])
+        ],
         thresholds=thresholds,
         custom=bool(item.threshold_list),
         alerts=repo.list_alerts(db, item.id),
@@ -688,6 +868,7 @@ def _settings_page(request: Request, db: Session, status: int = 200, thresholds:
         thresholds_error=error,
         channels=repo.list_channels(db),
         owner_emails=repo.get_setting(db, SETTING_OWNER_EMAILS, "1") != "0",
+        has_smtp=any(ch.kind == c.CHANNEL_SMTP and ch.enabled for ch in repo.list_channels(db)),
         digest_enabled=repo.get_setting(db, SETTING_DIGEST_ENABLED) == "1",
         digest_day=int(repo.get_setting(db, SETTING_DIGEST_DAY, "0") or 0),
         weekdays=["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],

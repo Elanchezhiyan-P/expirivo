@@ -428,6 +428,82 @@ def bulk_items(
     return redirect(request, _return_url(return_to, BULK_FLASH.get(action, "bulkowner")))
 
 
+# ----------------------------------------------------------- calendar view
+
+MONTH_CHIPS = 3
+
+
+def _month_start(raw: str, fallback: date) -> date:
+    try:
+        y, m = (int(x) for x in raw.split("-"))
+        d = date(y, m, 1)
+    except (ValueError, TypeError):
+        return fallback.replace(day=1)
+    return d if 2000 <= d.year <= 2200 else fallback.replace(day=1)
+
+
+def _shift_month(d: date, delta: int) -> date:
+    idx = d.year * 12 + d.month - 1 + delta
+    return date(idx // 12, idx % 12 + 1, 1)
+
+
+@router.get("/schedule")
+def schedule_page(request: Request, db: Session = Depends(get_db), user: User = Depends(require_user)):
+    """A month calendar of every expiry date, with a panel for the chosen day."""
+    t = today(request)
+    first = _month_start(request.query_params.get("m", ""), t)
+    grid_start = first - timedelta(days=first.weekday())  # weeks start on Monday
+    weeks = (first.weekday() + (_shift_month(first, 1) - first).days + 6) // 7  # 4 to 6 rows, not always 6
+    grid_end = grid_start + timedelta(days=weeks * 7 - 1)
+    views = view_items(repo.items_between(db, grid_start, grid_end), t)
+    by_day: dict[date, list] = {}
+    for v in views:
+        by_day.setdefault(v.item.expiry_date, []).append(v)
+    try:
+        chosen = datetime.strptime(request.query_params.get("d", ""), DATE_FORMAT).date()  # noqa: DTZ007
+    except ValueError:
+        chosen = None
+    in_month = [d for d in sorted(by_day) if d.month == first.month and d.year == first.year]
+    if chosen is None or not (grid_start <= chosen <= grid_end):
+        chosen = t if (t.month, t.year) == (first.month, first.year) else (in_month[0] if in_month else first)
+    cells = []
+    for i in range(weeks * 7):
+        d = grid_start + timedelta(days=i)
+        day_items = by_day.get(d, [])
+        cells.append(
+            {
+                "date": d,
+                "iso": d.isoformat(),
+                "num": d.day,
+                "other": d.month != first.month,
+                "today": d == t,
+                "selected": d == chosen,
+                "chips": day_items[:MONTH_CHIPS],
+                "more": max(len(day_items) - MONTH_CHIPS, 0),
+                "count": len(day_items),
+            }
+        )
+    upcoming = [] if by_day.get(chosen) else view_items(repo.list_items(db, ListFilter(page_size=4, today=t))[0], t)
+    month_q = first.strftime("%Y-%m")
+    return render(
+        request,
+        "schedule.html",
+        "Calendar",
+        "schedule",
+        month_label=first.strftime("%B %Y"),
+        weekdays=["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        cells=cells,
+        chosen=chosen,
+        panel=by_day.get(chosen, []),
+        upcoming=upcoming,
+        prev_url=f"/schedule?m={_shift_month(first, -1).strftime('%Y-%m')}",
+        next_url=f"/schedule?m={_shift_month(first, 1).strftime('%Y-%m')}",
+        today_url="/schedule",
+        month_q=month_q,
+        month_total=sum(len(v) for d, v in by_day.items() if d.month == first.month and d.year == first.year),
+    )
+
+
 # ------------------------------------------------------- alert history
 
 

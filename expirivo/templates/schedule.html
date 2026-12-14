@@ -1,0 +1,73 @@
+{% extends "layout.html" %}
+{% block content %}
+{% import "_macros.html" as m %}
+<div class="page-head">
+  <div>
+    <h1>Calendar</h1>
+    <p class="lede">Every expiry date at a glance. Pick a day to see what is due and act on it.</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="/items">List view</a>
+    {% if user.can_edit %}<a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add item</a>{% endif %}
+  </div>
+</div>
+
+<div class="cal-layout">
+  <section class="cal" aria-labelledby="cal-title">
+    <header class="cal-head">
+      <h2 id="cal-title">{{ month_label }} <span class="muted">&middot; {{ month_total }} due</span></h2>
+      <nav class="cal-nav" aria-label="Month">
+        <a class="btn" href="{{ prev_url }}" aria-label="Previous month">&lsaquo;</a>
+        <a class="btn" href="{{ today_url }}">Today</a>
+        <a class="btn" href="{{ next_url }}" aria-label="Next month">&rsaquo;</a>
+      </nav>
+    </header>
+    <div class="cal-grid" role="grid" aria-labelledby="cal-title">
+      {% for w in weekdays %}<div class="cal-dow" role="columnheader">{{ w }}</div>{% endfor %}
+      {% for c in cells %}
+      <a class="cal-cell{% if c.other %} other{% endif %}{% if c.today %} today{% endif %}{% if c.selected %} selected{% endif %}{% if c.count %} has{% endif %}" role="gridcell"
+         href="/schedule?m={{ month_q }}&d={{ c.iso }}" aria-label="{{ c.date|fmt_date }}, {{ c.count }} item{{ 's' if c.count != 1 }}"{% if c.selected %} aria-current="date"{% endif %}>
+        <span class="cal-num">{{ c.num }}</span>
+        {% for v in c.chips %}<span class="cal-chip chip-{{ v.status }}">{{ v.item.name }}</span>{% endfor %}
+        {% if c.more %}<span class="cal-more">+{{ c.more }} more</span>{% endif %}
+        {% if c.count %}<span class="cal-dots" aria-hidden="true">{% for v in c.chips %}<i class="dot-{{ v.status }}"></i>{% endfor %}{% if c.more %}<i class="dot-more"></i>{% endif %}</span>{% endif %}
+      </a>
+      {% endfor %}
+    </div>
+  </section>
+
+  <aside class="cal-panel" aria-labelledby="panel-title" aria-live="polite">
+    <p class="eyebrow">{{ chosen|fmt_date }}</p>
+    {% if panel %}
+    <h2 id="panel-title">{{ panel|length }} item{{ "s" if panel|length != 1 }} expire{{ "" if panel|length != 1 else "s" }} this day</h2>
+    <ul class="panel-list">
+      {% for v in panel %}
+      <li class="panel-item panel-{{ v.status }}">
+        {{ m.ring(v) }}
+        <div class="panel-main">
+          <a href="/items/{{ v.item.id }}">{{ v.item.name }}</a>
+          <span class="sub">{{ m.type_icon(v.item.type) }} {{ v.item.type|type_label }}{% if v.item.owner %} &middot; {{ v.item.owner }}{% endif %}</span>
+          <span class="sub">{{ v.days_text|capitalize }}</span>
+        </div>
+        <div class="panel-actions">
+          {% if v.item.source == "ui" and user.can_edit and not v.item.archived %}<a class="qbtn qbtn-renew" {{ m.modal_link("/items/" ~ v.item.id ~ "/renew") }}>{{ m.icon("renew") }}<span class="ql">Renew</span></a>{% endif %}
+          <a class="qbtn" href="/items/{{ v.item.id }}">Open</a>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <h2 id="panel-title">Nothing expires this day</h2>
+    <p class="muted">Coming up next:</p>
+    <ul class="panel-list">
+      {% for v in upcoming %}
+      <li class="panel-item panel-{{ v.status }}">
+        {{ m.ring(v) }}
+        <div class="panel-main"><a href="/items/{{ v.item.id }}">{{ v.item.name }}</a><span class="sub">{{ v.days_text|capitalize }} &middot; {{ v.item.expiry_date|fmt_date }}</span></div>
+      </li>
+      {% else %}<li class="muted">No items yet.</li>{% endfor %}
+    </ul>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

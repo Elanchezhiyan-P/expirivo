@@ -4,82 +4,97 @@
 <div class="page-head"><div><h1>Settings</h1><p class="lede">Who can sign in to Expirivo, and what they are allowed to do.</p></div></div>
 {{ m.settings_nav("users") }}
 {% if row_error %}<div class="alert alert-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>{{ row_error }}</div>{% endif %}
-<div class="table-wrap"><table class="stack">
-  <caption class="visually-hidden">User accounts</caption>
-  <thead><tr><th scope="col">Username</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col">State</th><th scope="col">Actions</th></tr></thead>
-  <tbody>
-  {% for u in users %}<tr>
-    <th scope="row">{{ u.username }}</th>
-    <td data-label="Email">{% if u.email %}{{ u.email }}{% else %}-{% endif %}</td>
-    <td data-label="Role">{{ {"admin": "Administrator", "user": "User", "viewer": "Viewer"}.get(u.role, u.role) }}</td>
-    <td data-label="State">{{ "Disabled" if u.disabled else "Active" }}</td>
-    <td class="cell-actions" data-label="Actions">
-      <div class="actions">
-        <form method="post" action="/settings/users/{{ u.id }}/role" class="inline role-form">
-          <input type="hidden" name="csrf_token" value="{{ csrf }}">
-          <label class="visually-hidden" for="role-{{ u.id }}">Role of {{ u.username }}</label>
-          <select id="role-{{ u.id }}" name="role">
-            <option value="admin"{{ " selected" if u.role == "admin" }}>Administrator</option>
-            <option value="user"{{ " selected" if u.role == "user" }}>User</option>
-            <option value="viewer"{{ " selected" if u.role == "viewer" }}>Viewer (read only)</option>
-          </select>
-          <button type="submit" class="btn">Set role</button>
-        </form>
-        {% if u.totp_enabled %}<form method="post" action="/settings/users/{{ u.id }}/2fa/reset" class="inline" data-confirm="Turn off two-factor sign-in for {{ u.username }}?">
-          <input type="hidden" name="csrf_token" value="{{ csrf }}">
-          <button type="submit" class="btn">Reset two-factor</button>
-        </form>{% endif %}
-        <form method="post" action="/settings/users/{{ u.id }}/status" class="inline">
-          <input type="hidden" name="csrf_token" value="{{ csrf }}">
-          <input type="hidden" name="disabled" value="{{ '0' if u.disabled else '1' }}">
-          <button type="submit" class="btn">{{ "Enable" if u.disabled else "Disable" }}</button>
-        </form>
-      </div>
-      <form method="post" action="/settings/users/{{ u.id }}/password" class="inline-form">
-        <input type="hidden" name="csrf_token" value="{{ csrf }}">
-        <label class="visually-hidden" for="np-{{ u.id }}">New password for {{ u.username }}</label>
-        <input id="np-{{ u.id }}" name="password" type="password" placeholder="New password" autocomplete="new-password">
-        <label class="visually-hidden" for="nc-{{ u.id }}">Confirm new password for {{ u.username }}</label>
-        <input id="nc-{{ u.id }}" name="confirm" type="password" placeholder="Confirm" autocomplete="new-password">
-        <button type="submit" class="btn">Reset password</button>
-      </form>
-    </td>
-  </tr>{% endfor %}
-  </tbody>
-</table></div>
 
-<section class="card" aria-labelledby="h-new">
-  <h2 id="h-new">Add a user</h2>
-  <p class="desc">They sign in with this username and password, and can turn on two-factor from their Account page.</p>
-  <form method="post" action="/settings/users" novalidate class="form-grid">
-    <input type="hidden" name="csrf_token" value="{{ csrf }}">
-    <div class="field{{ ' has-error' if form.errors.username }}">
-      <label for="n-u">Username</label>
-      <input id="n-u" name="username" value="{{ form.username }}" required aria-describedby="e-nu">
-      <div id="e-nu">{{ m.field_error(form.errors.username) }}</div>
-    </div>
-    <div class="field{{ ' has-error' if form.errors.email }}">
-      <label for="n-e">Email (optional)</label>
-      <input id="n-e" name="email" type="email" value="{{ form.email }}" aria-describedby="e-ne">
-      <div id="e-ne">{{ m.field_error(form.errors.email) }}</div>
-    </div>
-    <div class="field{{ ' has-error' if form.errors.role }}">
-      <label for="n-r">Role</label>
-      <select id="n-r" name="role"><option value="user">User: can add and edit items</option><option value="viewer">Viewer: read only</option><option value="admin">Administrator</option></select>
-      <div>{{ m.field_error(form.errors.role) }}</div>
-    </div>
-    <div class="field{{ ' has-error' if form.errors.password }}">
-      <label for="n-p">Password</label>
-      <input id="n-p" name="password" type="password" required autocomplete="new-password" aria-describedby="h-np e-np">
-      <p id="h-np" class="hint">At least 12 characters.</p>
-      <div id="e-np">{{ m.field_error(form.errors.password) }}</div>
-    </div>
-    <div class="field{{ ' has-error' if form.errors.confirm }}">
-      <label for="n-c">Confirm password</label>
-      <input id="n-c" name="confirm" type="password" required autocomplete="new-password" aria-describedby="e-nc">
-      <div id="e-nc">{{ m.field_error(form.errors.confirm) }}</div>
-    </div>
-    <div class="card-foot form-wide"><button type="submit" class="btn btn-primary">Create user</button></div>
-  </form>
-</section>
+<div class="users-layout">
+  <section class="users-panel" aria-labelledby="h-people">
+    <div class="card-head"><h2 id="h-people">People <span class="muted">&middot; {{ users|length }}</span></h2></div>
+    <ul class="people">
+      {% for u in users %}
+      <li class="person{% if u.disabled %} is-off{% endif %}">
+        <span class="p-avatar role-{{ u.role }}" aria-hidden="true">{{ u.username[:1]|upper }}</span>
+        <div class="p-main">
+          <strong>{{ u.username }}{% if u.id == user.id %} <span class="p-you">you</span>{% endif %}</strong>
+          <span class="sub">{% if u.email %}{{ u.email }}{% else %}No email{% endif %}</span>
+          <span class="p-tags">
+            <span class="p-role role-{{ u.role }}">{{ {"admin": "Administrator", "user": "User", "viewer": "Viewer"}.get(u.role, u.role) }}</span>
+            <span class="state {{ 'state-off' if u.disabled else 'state-on' }}">{{ "Disabled" if u.disabled else "Active" }}</span>
+            {% if u.totp_enabled %}<span class="p-2fa">{{ m.icon("t-certificate") }} 2FA on</span>{% endif %}
+          </span>
+        </div>
+        <div class="p-actions">
+          <form method="post" action="/settings/users/{{ u.id }}/role" class="role-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}">
+            <label class="visually-hidden" for="role-{{ u.id }}">Role of {{ u.username }}</label>
+            <select id="role-{{ u.id }}" name="role" data-autosubmit>
+              <option value="admin"{{ " selected" if u.role == "admin" }}>Administrator</option>
+              <option value="user"{{ " selected" if u.role == "user" }}>User</option>
+              <option value="viewer"{{ " selected" if u.role == "viewer" }}>Viewer (read only)</option>
+            </select>
+            <noscript><button type="submit" class="btn">Set role</button></noscript>
+          </form>
+          <details class="pw-pop">
+            <summary class="btn">Password</summary>
+            <form method="post" action="/settings/users/{{ u.id }}/password" class="pw-card">
+              <input type="hidden" name="csrf_token" value="{{ csrf }}">
+              <label for="np-{{ u.id }}">New password for {{ u.username }}</label>
+              <input id="np-{{ u.id }}" name="password" type="password" placeholder="At least 12 characters" autocomplete="new-password">
+              <label for="nc-{{ u.id }}">Confirm</label>
+              <input id="nc-{{ u.id }}" name="confirm" type="password" placeholder="Repeat it" autocomplete="new-password">
+              <button type="submit" class="btn btn-primary">Reset password</button>
+            </form>
+          </details>
+          {% if u.totp_enabled %}
+          <form method="post" action="/settings/users/{{ u.id }}/2fa/reset" class="inline" data-confirm="Turn off two-factor sign-in for {{ u.username }}?">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}"><button type="submit" class="btn">Reset 2FA</button>
+          </form>
+          {% endif %}
+          <form method="post" action="/settings/users/{{ u.id }}/status" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}">
+            <input type="hidden" name="disabled" value="{{ '0' if u.disabled else '1' }}">
+            <button type="submit" class="btn{% if not u.disabled %} btn-danger{% endif %}">{{ "Enable" if u.disabled else "Disable" }}</button>
+          </form>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="card users-add" aria-labelledby="h-new">
+    <h2 id="h-new">Add a user</h2>
+    <p class="desc">They sign in with this username and password and can turn on two-factor from their Account page.</p>
+    <form method="post" action="/settings/users" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <div class="field{{ ' has-error' if form.errors.username }}">
+        <label for="n-u">Username</label>
+        <div class="input-icon">{{ m.icon("account") }}<input id="n-u" name="username" value="{{ form.username }}" required aria-describedby="e-nu" autocomplete="off"></div>
+        <div id="e-nu">{{ m.field_error(form.errors.username) }}</div>
+      </div>
+      <div class="field{{ ' has-error' if form.errors.email }}">
+        <label for="n-e">Email (optional)</label>
+        <div class="input-icon">{{ m.icon("mail") }}<input id="n-e" name="email" type="email" value="{{ form.email }}" aria-describedby="e-ne" autocomplete="off"></div>
+        <div id="e-ne">{{ m.field_error(form.errors.email) }}</div>
+      </div>
+      <fieldset class="field role-pick{{ ' has-error' if form.errors.role }}">
+        <legend>Role</legend>
+        <div class="role-options">
+          <label><input type="radio" name="role" value="user" checked><span><b>User</b><i>Adds and edits items</i></span></label>
+          <label><input type="radio" name="role" value="viewer"><span><b>Viewer</b><i>Read only</i></span></label>
+          <label><input type="radio" name="role" value="admin"><span><b>Admin</b><i>Everything</i></span></label>
+        </div>
+        {{ m.field_error(form.errors.role) }}
+      </fieldset>
+      <div class="field{{ ' has-error' if form.errors.password }}">
+        <label for="n-p">Password</label>
+        <input id="n-p" name="password" type="password" required autocomplete="new-password" aria-describedby="h-np e-np" placeholder="At least 12 characters">
+        <div id="e-np">{{ m.field_error(form.errors.password) }}</div>
+      </div>
+      <div class="field{{ ' has-error' if form.errors.confirm }}">
+        <label for="n-c">Confirm password</label>
+        <input id="n-c" name="confirm" type="password" required autocomplete="new-password" aria-describedby="e-nc">
+        <div id="e-nc">{{ m.field_error(form.errors.confirm) }}</div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-lg">Create user</button>
+    </form>
+  </section>
+</div>
 {% endblock %}

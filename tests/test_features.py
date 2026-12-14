@@ -471,7 +471,8 @@ def test_search_json_and_palette(b):
     assert b.get("/search.json?q=").json() == []
     assert b.new_browser().get("/search.json?q=payments").status_code in (302, 303, 401)
     page = b.get("/").text
-    assert 'id="palette"' in page and 'id="palette-open"' in page and "Expiring by month" in page
+    assert 'id="palette"' in page and 'id="palette-open"' in page
+    assert "Next 6 months" in page
 
 
 def test_bulk_snooze_owner_and_delete(b):

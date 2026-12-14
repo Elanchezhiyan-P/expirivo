@@ -105,6 +105,7 @@ class Item(Base):
     thresholds: Mapped[str] = mapped_column(String(200), default="")
     snoozed_until: Mapped[date | None] = mapped_column(Date, nullable=True)
     owner_email: Mapped[str] = mapped_column(String(254), default="")
+    attrs: Mapped[dict] = mapped_column(JSON, default=dict)  # type specific details, see constants.TYPE_FIELDS
     cost_minor: Mapped[int] = mapped_column(BigInteger, default=0)
     currency: Mapped[str] = mapped_column(String(3), default="")
     archived_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

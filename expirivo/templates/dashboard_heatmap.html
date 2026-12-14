@@ -1,0 +1,31 @@
+{% extends "layout.html" %}
+{% block content %}
+{% import "_macros.html" as m %}
+{% include "_home_head.html" %}
+{% if total == 0 %}{% include "_home_empty.html" %}{% else %}
+<section class="hm-card" aria-labelledby="h-hm">
+  <div class="bt-head"><h2 id="h-hm">The next 12 months, day by day</h2><span class="muted">{{ heat.total }} expir{{ "ies" if heat.total != 1 else "y" }}. Darker means more on one day. Click a day to open it.</span></div>
+  <svg class="hm" viewBox="-4 -18 {{ heat.width + 4 }} 132" role="img" aria-label="Heatmap of expiry dates over the next year">
+    {% for mo in heat.months %}<text class="hm-month" x="{{ mo.x }}" y="-6">{{ mo.label }}</text>{% endfor %}
+    {% for c in heat.cells %}
+    <a href="/schedule?m={{ c.ym }}&amp;d={{ c.iso }}"><rect class="hm-cell hm-l{{ c.level }}{% if c.past %} past{% endif %}{% if c.today %} today{% endif %}{% if c.worst %} hm-{{ c.worst }}{% endif %}" x="{{ c.x }}" y="{{ c.y }}" width="13" height="13" rx="3.5"><title>{{ c.title }}</title></rect></a>
+    {% endfor %}
+  </svg>
+  <ul class="hm-legend"><li>Fewer</li><li><i class="hm-sw hm-l0"></i></li><li><i class="hm-sw hm-l1"></i></li><li><i class="hm-sw hm-l2"></i></li><li><i class="hm-sw hm-l3"></i></li><li><i class="hm-sw hm-l4"></i></li><li>More</li></ul>
+</section>
+<div class="hm-below">
+  <section class="bt" aria-labelledby="h-nx">
+    <div class="bt-head"><h2 id="h-nx">Next up</h2><a class="bt-link" href="/items">All items</a></div>
+    <ul class="next-list">
+      {% for v in next_items[:4] %}
+      <li>{{ m.ring(v) }}
+        <div class="next-main"><a href="/items/{{ v.item.id }}">{{ v.item.name }}</a><span class="sub">{{ v.days_text|capitalize }} &middot; {{ v.item.expiry_date|fmt_date }}</span></div>
+        {% if v.item.source == "ui" and user.can_edit %}<a class="qbtn qbtn-renew" {{ m.modal_link("/items/" ~ v.item.id ~ "/renew") }}>{{ m.icon("renew") }}<span class="ql">Renew</span></a>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  <section class="bt" aria-labelledby="h-st"><h2 id="h-st">Status</h2>{% include "_home_stats.html" %}</section>
+</div>
+{% endif %}
+{% endblock %}

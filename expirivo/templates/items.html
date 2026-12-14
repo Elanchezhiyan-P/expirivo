@@ -6,7 +6,12 @@
     <h1>{% if archived_view %}Archive{% else %}Items{% endif %}</h1>
     {% if archived_view %}<p class="lede">Archived items do not send alerts. Restore one to start tracking it again.</p>{% endif %}
   </div>
+  {% set fq = (filter_query ~ "&") if filter_query else "" %}
   <div class="actions">
+    <nav class="seg-tabs view-switch" aria-label="View">
+      <a href="/items?{{ fq|replace('view=board&', '') }}"{% if view == "list" %} aria-current="true"{% endif %}>{{ m.icon("items") }} List</a>
+      <a href="/items?{{ fq|replace('view=board&', '') }}view=board"{% if view == "board" %} aria-current="true"{% endif %}>{{ m.icon("dashboard") }} Board</a>
+    </nav>
     <a class="btn{% if mine %} btn-on{% endif %}" href="{{ '/items' if mine else '/items?mine=1' }}" aria-pressed="{{ 'true' if mine else 'false' }}">My items</a>
     <a class="btn{% if archived_view %} btn-on{% endif %}" href="{{ '/items' if archived_view else '/items?archived=1' }}" aria-pressed="{{ 'true' if archived_view else 'false' }}">Archive</a>
     {% if user.can_edit %}<a class="btn" href="/items/import">Import</a>{% endif %}
@@ -37,7 +42,7 @@
   <div class="field"><label for="f-q">Search</label>
     <input id="f-q" name="q" type="search" value="{{ q }}" placeholder="Search name, owner or notes"
            hx-get="/items" hx-include="#filters" hx-trigger="input changed delay:300ms, search"></div>
-  {% if mine %}<input type="hidden" name="mine" value="1">{% endif %}{% if archived_view %}<input type="hidden" name="archived" value="1">{% endif %}
+  {% if view == "board" %}<input type="hidden" name="view" value="board">{% endif %}{% if mine %}<input type="hidden" name="mine" value="1">{% endif %}{% if archived_view %}<input type="hidden" name="archived" value="1">{% endif %}
   <button type="button" class="btn filters-toggle" id="filters-toggle" aria-expanded="{{ 'true' if filtered else 'false' }}" aria-controls="filters">Filters and sort</button>
   <div class="field"><label for="f-type">Type</label>
     <select id="f-type" name="type"><option value="">All types</option>
@@ -62,5 +67,5 @@
     </select></div>
   <noscript><button type="submit" class="btn">Apply filters</button></noscript>
 </form>
-{% include "_items_table.html" %}
+{% if view == "board" %}{% include "_items_board.html" %}{% else %}{% include "_items_table.html" %}{% endif %}
 {% endblock %}

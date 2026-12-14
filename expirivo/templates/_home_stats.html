@@ -1,0 +1,3 @@
+<div class="hstats">
+  {% for t in tiles %}<a class="hstat hstat-{{ t.status }}" href="/items?status={{ t.status }}"><b class="num">{{ t.count }}</b><span>{{ t.status|status_text }}</span></a>{% endfor %}
+</div>

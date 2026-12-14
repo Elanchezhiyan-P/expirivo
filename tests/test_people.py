@@ -305,3 +305,193 @@ def test_admin_can_set_the_viewer_role(b, factory):
     )
     assert created.status_code == 303
     assert re.search(r"Viewer", b.get("/settings/users").text)
+
+
+# ------------------------------------------------- board, calendar, bento home
+
+
+def test_board_view_groups_items_by_urgency(b):
+    make_item(b, name="old one", expiry_date="2026-06-01")
+    make_item(b, name="this week", expiry_date="2026-06-18")
+    make_item(b, name="this month", expiry_date="2026-07-01")
+    make_item(b, name="far away", expiry_date="2027-01-01")
+    page = b.get("/items?view=board").text
+    for lane in ("lane-overdue", "lane-week", "lane-month", "lane-later"):
+        assert lane in page
+    assert page.index("old one") < page.index("this week") < page.index("this month") < page.index("far away")
+    assert 'class="ring ring-expired"' in page and "data-greeting" not in page
+    frag = b.htmx("GET", "/items?view=board").text
+    assert 'id="items-table"' in frag and "lane-week" in frag and "<html" not in frag
+    assert (
+        "old one" in b.get("/items?view=board&q=old").text and "far away" not in b.get("/items?view=board&q=old").text
+    )
+    assert 'class="lane ' not in b.get("/items").text  # the list view stays the default
+
+
+def test_calendar_shows_month_and_day_panel(b):
+    make_item(b, name="june item", expiry_date="2026-06-20")
+    make_item(b, name="july item", expiry_date="2026-07-04")
+    page = b.get("/schedule").text  # the test clock is 2026-06-15
+    assert "June 2026" in page and "june item" in page and "cal-grid" in page
+    nxt = b.get("/schedule?m=2026-07&d=2026-07-04").text
+    assert "July 2026" in nxt and "july item" in nxt and "1 item expires this day" in nxt
+    assert "Nothing expires this day" in b.get("/schedule?m=2026-06&d=2026-06-16").text
+    assert b.get("/schedule?m=garbage&d=nope").status_code == 200  # bad input falls back to today
+    assert b.get("/schedule?m=1800-01").status_code == 200
+
+
+def test_calendar_is_open_to_viewers_without_edit_buttons(b, factory):
+    iid = make_item(b, name="visible", expiry_date="2026-06-20")
+    v = viewer_browser(factory, "cal-viewer")
+    page = v.get("/schedule?d=2026-06-20").text
+    assert "visible" in page and f"/items/{iid}/renew" not in page
+
+
+def test_bento_home_has_the_new_tiles(b):
+    make_item(b, name="soon", expiry_date="2026-06-17")
+    page = b.get("/").text
+    for marker in ("bt-hero", "bt-health", "bt-attn", "Needs attention", "donut", "Next to expire"):
+        assert marker in page
+    assert "/schedule" in page and "view=board" in page
+
+
+def test_home_strip_and_owner_cards(b):
+    make_item(b, name="this month", expiry_date="2026-06-16", owner="Dana")
+    make_item(b, name="far away", expiry_date="2027-03-01", owner="Dana")
+    page = b.get("/").text  # the test clock is 2026-06-15
+    assert "bt-strip" in page and "Next 14 days" in page and "Who owns what" in page and "Dana" in page
+    assert "/schedule?m=2026-06&amp;d=2026-06-16" in page or "/schedule?m=2026-06&d=2026-06-16" in page
+    assert "focus-grid" not in page
+
+
+def test_empty_home_renders(b):
+    assert "Nothing is being tracked yet" in b.get("/").text
+
+
+def test_owner_names_resolve_to_a_users_email():
+    assert repo.owner_key_matches("Dana Smith", "dsmith", "dana.smith@example.com")
+    assert repo.owner_key_matches("  DSMITH ", "dsmith", "x@example.com")
+    assert repo.owner_key_matches("dana.smith@example.com", "dsmith", "dana.smith@example.com")
+    assert not repo.owner_key_matches("Platform team", "dsmith", "dana.smith@example.com")
+    assert not repo.owner_key_matches("", "dsmith", "dana.smith@example.com")
+
+
+def test_alert_goes_to_the_assigned_user_even_without_a_stored_owner_email(factory, monkeypatch):
+    monkeypatch.setattr(notify.smtplib, "SMTP", FakeSmtp)
+    FakeSmtp.sent = []
+    cfg = {"host": "smtp.test", "port": "25", "security": "none", "from": "a@example.com", "to": "ops@example.com"}
+    with factory() as db:
+        repo.create_user(db, "elan", "elanchezhiyan.p@example.com", "x", c.ROLE_ADMIN)
+        repo.create_channel(db, "mail", "smtp", cfg, "", True)
+        repo.create_item(
+            db, ItemData(name="site", type="domain", expiry_date=date(2026, 6, 16), owner="Elanchezhiyan P")
+        )
+        db.commit()
+    sched = Scheduler(factory, BOX, clock=lambda: datetime(2026, 6, 15, 9, 0, tzinfo=UTC), allow_private=True)
+    assert sched.run_once().sent == 2
+    assert sorted(sorted(r) for _, _, r in FakeSmtp.sent) == [["elanchezhiyan.p@example.com"], ["ops@example.com"]]
+    assert sched.run_once().sent == 0  # once per alert
+
+
+def test_saving_an_item_fills_the_owner_email_from_the_matching_user(b, factory):
+    with factory() as db:
+        repo.create_user(db, "dana", "dana.smith@example.com", "x", c.ROLE_USER)
+        db.commit()
+    iid = make_item(b, owner="Dana Smith")
+    with factory() as db:
+        assert repo.get_item(db, iid).owner_email == "dana.smith@example.com"
+    assert "No email channel yet" in b.get("/settings").text
+
+
+# ----------------------------------------------------- type specific fields
+
+
+def test_each_type_has_its_own_fields_in_the_form(b):
+    html = b.htmx("GET", "/items/new").text
+    for key in ("host", "registrar", "service", "vendor", "contract_no", "billing"):
+        assert f'name="attr_{key}"' in html
+    assert 'data-for="certificate"' in html and 'data-for="other"' in html
+    # only the chosen type's group is enabled
+    assert html.count("hidden disabled") >= 6
+
+
+def test_type_details_are_saved_shown_and_edited(b, factory):
+    iid = make_item(
+        b,
+        type="subscription",
+        name="Slack",
+        attr_vendor="Slack Technologies",
+        attr_billing="Yearly",
+        attr_auto_renew="Yes",
+        attr_host="ignored for this type",
+    )
+    with factory() as db:
+        attrs = repo.get_item(db, iid).attrs
+    assert attrs == {"vendor": "Slack Technologies", "billing": "Yearly", "auto_renew": "Yes"}  # only its own fields
+    page = b.get(f"/items/{iid}").text
+    assert "Vendor" in page and "Slack Technologies" in page and "Billing cycle" in page and "Yearly" in page
+    form = b.htmx("GET", f"/items/{iid}/edit").text
+    assert 'value="Slack Technologies"' in form
+    b.post(
+        f"/items/{iid}", {**ITEM, "type": "subscription", "name": "Slack", "attr_vendor": "Slack", "attr_billing": ""}
+    )
+    with factory() as db:
+        assert repo.get_item(db, iid).attrs == {"vendor": "Slack"}
+
+
+def test_changing_the_type_drops_the_old_types_details(b, factory):
+    iid = make_item(b, type="domain", name="x.com", attr_registrar="Namecheap")
+    b.post(f"/items/{iid}", {**ITEM, "type": "certificate", "name": "x.com", "attr_host": "x.com"})
+    with factory() as db:
+        assert repo.get_item(db, iid).attrs == {"host": "x.com"}
+
+
+def test_choice_fields_reject_unknown_values(b):
+    r = b.post("/items", {**ITEM, "type": "api_key", "attr_environment": "Moon base"})
+    assert r.status_code == 422 and "Choose one of" in r.text
+
+
+def test_cost_types_open_the_cost_fields(b):
+    sub = b.htmx("GET", "/items/new").text
+    assert 'data-cost="1"' in sub
+
+
+# ------------------------------------------------ home screens: briefing, heatmap, radar
+
+
+def _home(b, layout):
+    b.c.cookies.set("expirivo_home", layout)
+    return b.get("/").text
+
+
+def test_home_layouts_all_render(b):
+    make_item(b, name="overdue one", expiry_date="2026-06-01")
+    make_item(b, name="this week", expiry_date="2026-06-18", owner="Dana")
+    make_item(b, name="this month", expiry_date="2026-07-01")
+    make_item(b, name="far away", expiry_date="2027-03-01")
+    cards = _home(b, "cards")
+    assert "bt-strip" in cards and 'data-home="radar"' in cards
+    brief = _home(b, "briefing")
+    assert "Needs you now" in brief and "Coming up this month" in brief and "Further out" in brief
+    assert brief.index("overdue one") < brief.index("this week") < brief.index("this month") < brief.index("far away")
+    assert "expired <strong>14 days ago</strong>" in brief and "expires in <strong>3 days</strong>" in brief
+    heat = _home(b, "heatmap")
+    assert 'class="hm"' in heat and heat.count("hm-cell") >= 371 and "this week" in heat
+    assert "/schedule?m=2026-06&amp;d=2026-06-18" in heat
+    radar = _home(b, "radar")
+    assert 'class="radar"' in radar and radar.count("rd-dot") >= 4 and "Urgency radar" in radar
+    b.c.cookies.set("expirivo_home", "unknown")
+    assert "bt-hero" in b.get("/").text  # an unknown value falls back to Cards
+
+
+def test_every_home_layout_handles_an_empty_database(b):
+    for layout in ("cards", "briefing", "heatmap", "radar"):
+        assert "Nothing is being tracked yet" in _home(b, layout)
+
+
+def test_heatmap_levels_follow_how_many_items_share_a_day(b):
+    for i in range(5):
+        make_item(b, name=f"same day {i}", expiry_date="2026-06-20")
+    make_item(b, name="alone", expiry_date="2026-06-22")
+    heat = _home(b, "heatmap")
+    assert "hm-l4" in heat and "hm-l1" in heat

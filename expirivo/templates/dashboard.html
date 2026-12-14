@@ -16,93 +16,128 @@
 </div>
 {% else %}
 {% set top = next_items[0] if next_items else none %}
-<section class="hero{% if not top %} hero-calm{% endif %}" aria-labelledby="hero-title">
-  <div>
-    <h1 id="hero-title"><span data-greeting>{{ greeting }}</span>, {{ user.username }}</h1>
-    <p>{% if urgent %}{{ urgent }} item{% if urgent != 1 %}s need{% else %} needs{% endif %} you soon{% if expired_count %}: {{ expired_count }} already expired{% endif %}{% if expired_count and due7_count %}, {% elif due7_count %}: {% endif %}{% if due7_count %}{{ due7_count }} due within 7 days{% endif %}.
-      {% elif due30_count %}Nothing is urgent. {{ due30_count }} item{% if due30_count != 1 %}s expire{% else %} expires{% endif %} in the next 30 days.
-      {% else %}Everything is on track. {{ total }} item{% if total != 1 %}s are{% else %} is{% endif %} being watched for you.{% endif %}</p>
-    <div class="actions">
-      {% if user.can_edit %}<a class="btn btn-light" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add item</a>{% endif %}
-      <a class="btn btn-glass" href="/items">See all items</a>
+<div class="home-bar">{% include "_home_switch.html" %}</div>
+<div class="bento">
+  <section class="bt bt-hero" aria-labelledby="hero-title">
+    <div class="bt-hero-copy">
+      <h1 id="hero-title"><span data-greeting>{{ greeting }}</span>, {{ user.username }}</h1>
+      <p>{% if urgent %}{{ urgent }} item{% if urgent != 1 %}s need{% else %} needs{% endif %} you soon{% if expired_count %}: {{ expired_count }} already expired{% endif %}{% if expired_count and due7_count %}, {% elif due7_count %}: {% endif %}{% if due7_count %}{{ due7_count }} due within 7 days{% endif %}.
+        {% elif due30_count %}Nothing is urgent. {{ due30_count }} item{% if due30_count != 1 %}s expire{% else %} expires{% endif %} in the next 30 days.
+        {% else %}Everything is on track. {{ total }} item{% if total != 1 %}s are{% else %} is{% endif %} being watched for you.{% endif %}</p>
+      <div class="actions">
+        {% if user.can_edit %}<a class="btn btn-light" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add item</a>{% endif %}
+        <a class="btn btn-glass" href="/items?view=board">Open the board</a>
+        <a class="btn btn-glass" href="/schedule">Calendar</a>
+      </div>
     </div>
-  </div>
-  {% if top %}
-  <div class="hero-next">
-    <span class="eyebrow">Up next</span>
-    <h2>{{ top.item.name }}</h2>
-    <p class="when">{{ top.days_text|capitalize }} &middot; {{ top.item.expiry_date|fmt_date }}</p>
-    <div class="actions">
-      {% if top.item.source == "ui" and user.can_edit %}<a class="btn btn-light" {{ m.modal_link("/items/" ~ top.item.id ~ "/renew") }}>{{ m.icon("renew") }} Renew</a>{% endif %}
-      <a class="btn btn-glass" href="/items/{{ top.item.id }}">Open</a>
+    {% if top %}
+    <div class="bt-next">
+      {{ m.ring(top) }}
+      <div class="bt-next-main">
+        <span class="eyebrow">Up next</span>
+        <strong>{{ top.item.name }}</strong>
+        <span>{{ top.days_text|capitalize }} &middot; {{ top.item.expiry_date|fmt_date }}</span>
+      </div>
+      <div class="bt-next-actions">
+        {% if top.item.source == "ui" and user.can_edit %}<a class="btn btn-light" {{ m.modal_link("/items/" ~ top.item.id ~ "/renew") }}>{{ m.icon("renew") }} Renew</a>{% endif %}
+        <a class="btn btn-glass" href="/items/{{ top.item.id }}">Open</a>
+      </div>
     </div>
-  </div>
-  {% endif %}
-</section>
+    {% endif %}
+  </section>
 
-<ul class="tiles" aria-label="Items by status">
-  {% for t in tiles %}
-  <li><a class="tile tile-{{ t.status }}" href="/items?status={{ t.status }}">
-    <span class="tile-count num">{{ t.count }}</span>
-    <span class="tile-label">{{ m.status_badge(t.status) }}</span>
-  </a></li>
-  {% endfor %}
-</ul>
+  <section class="bt bt-health" aria-labelledby="h-health">
+    <h2 id="h-health">Health</h2>
+    <div class="donut-wrap">
+      <svg class="donut" viewBox="0 0 42 42" role="img" aria-label="{% for t in tiles %}{{ t.count }} {{ t.status|status_text }}. {% endfor %}">
+        <circle class="dn-track" cx="21" cy="21" r="15.9155" fill="none" stroke-width="5"/>
+        {% for s in bar %}<circle class="dn dn-{{ s.status }}" cx="21" cy="21" r="15.9155" fill="none" stroke-width="5" stroke-dasharray="{{ (s.w - 0.6)|round(2) if s.w > 1.2 else s.w }} {{ 100 - ((s.w - 0.6)|round(2) if s.w > 1.2 else s.w) }}" stroke-dashoffset="{{ (25 - s.x)|round(2) }}"/>{% endfor %}
+        <text x="21" y="22.5" text-anchor="middle" class="dn-num">{{ health_pct }}%</text>
+        <text x="21" y="28" text-anchor="middle" class="dn-sub">healthy</text>
+      </svg>
+      <ul class="legend-list">
+        {% for t in tiles %}<li><a href="/items?status={{ t.status }}"><i class="lg lg-{{ t.status }}"></i><span>{{ t.status|status_text }}</span><b class="num">{{ t.count }}</b></a></li>{% endfor %}
+      </ul>
+    </div>
+  </section>
 
-<figure class="distribution">
-  <figcaption class="eyebrow">How your items are spread</figcaption>
-  <svg class="dist-bar" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="{% for t in tiles %}{{ t.count }} {{ t.status|status_text }}. {% endfor %}">
-    {% for s in bar %}<rect class="seg seg-{{ s.status }}" x="{{ s.x }}" y="0" width="{{ s.w }}" height="10"/>{% endfor %}
-  </svg>
-</figure>
+  <section class="bt bt-strip" aria-labelledby="h-strip">
+    <h2 id="h-strip">Next 14 days</h2>
+    <ol class="strip">
+      {% for d in strip %}
+      <li><a class="sd{% if d.today %} today{% endif %}{% if d.count %} has has-{{ d.status }}{% endif %}" href="/schedule?m={{ d.iso[:7] }}&d={{ d.iso }}"{% if d.names %} title="{{ d.names }}"{% endif %} aria-label="{{ d.dow }} {{ d.num }}: {{ d.count }} item{{ 's' if d.count != 1 }}">
+        <span class="sd-dow">{{ d.dow }}</span><span class="sd-num">{{ d.num }}</span>{% if d.count %}<span class="sd-badge">{{ d.count }}</span>{% endif %}
+      </a></li>
+      {% endfor %}
+    </ol>
+  </section>
 
-<div class="insights">
-  <section class="card insight" aria-labelledby="h-months">
-    <h2 id="h-months">Expiring by month</h2>
-    <ul class="bars">
+  <section class="bt bt-attn" aria-labelledby="h-attn">
+    <div class="bt-head"><h2 id="h-attn">Needs attention</h2><a class="bt-link" href="/items?view=board">Board</a></div>
+    {% if attention %}
+    <ul class="attn-list">
+      {% for v in attention %}
+      <li>
+        {{ m.ring(v) }}
+        <div class="attn-main"><a href="/items/{{ v.item.id }}">{{ v.item.name }}</a><span class="sub">{{ v.days_text|capitalize }}{% if v.item.owner %} &middot; {{ v.item.owner }}{% endif %}</span></div>
+        {% if v.item.source == "ui" and user.can_edit %}<a class="qbtn qbtn-renew" {{ m.modal_link("/items/" ~ v.item.id ~ "/renew") }}>{{ m.icon("renew") }}<span class="ql">Renew</span></a>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="bt-calm">{{ m.icon("t-certificate") }}<span>Nothing is expired or due this week. Nice.</span></p>
+    {% endif %}
+  </section>
+
+  <section class="bt bt-month" aria-labelledby="h-months">
+    <div class="bt-head"><h2 id="h-months">Next 6 months</h2><a class="bt-link" href="/schedule">Calendar</a></div>
+    <div class="colchart" role="list">
       {% for r in by_month %}
-      <li><span class="bar-label">{{ r.label }}</span>
-        <svg class="bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-bg" width="100" height="6"/>{% if r.count %}<rect class="bar-fill" width="{{ r.w }}" height="6"/>{% endif %}</svg>
-        <a class="bar-count num" href="/items?sort=expiry">{{ r.count }}</a></li>
+      <a class="col-item{% if loop.first %} now{% endif %}{% if not r.count %} zero{% endif %}" role="listitem" href="/schedule?m={{ r.ym }}" aria-label="{{ r.label }}{% if r.year %} {{ r.year }}{% endif %}: {{ r.count }} item{{ 's' if r.count != 1 }} expire{{ 's' if r.count == 1 }}">
+        <b class="num">{{ r.count }}</b>
+        <svg viewBox="0 0 10 100" preserveAspectRatio="none" aria-hidden="true"><rect class="col-track" x="0" y="0" width="10" height="100" rx="2.5"/>{% if r.count %}<rect class="col-bar" x="0" y="{{ 100 - r.h }}" width="10" height="{{ r.h }}" rx="2.5"/>{% endif %}</svg>
+        <span class="col-label">{{ r.label }}{% if r.year %}<small>{{ r.year }}</small>{% endif %}</span>
+      </a>
+      {% endfor %}
+    </div>
+    <p class="muted insight-note">{% if earlier %}{{ earlier }} already past. {% endif %}{% if later %}{{ later }} further out.{% endif %}</p>
+  </section>
+
+  <section class="bt bt-spend" aria-labelledby="h-spend">
+    <h2 id="h-spend">Renewal spend</h2>
+    {% if spend_year %}
+    <span class="eyebrow">Next 90 days</span>
+    {% for cur, amt in spend_90 %}<p class="spend-amt num">{{ "{:,.2f}".format(amt / 100) }} <span class="muted">{{ cur }}</span></p>{% else %}<p class="muted">Nothing with a cost is due.</p>{% endfor %}
+    <span class="eyebrow">Next 12 months</span>
+    {% for cur, amt in spend_year %}<p class="spend-amt num">{{ "{:,.2f}".format(amt / 100) }} <span class="muted">{{ cur }}</span></p>{% endfor %}
+    {% else %}
+    <p class="bt-calm bt-calm-info">{{ m.icon("coins") }}<span>Add a renewal cost to your items to see yearly spend here.</span></p>
+    {% endif %}
+  </section>
+
+  <section class="bt bt-alerts{% if not user.is_admin %} bt-wide{% endif %}" aria-labelledby="h-recent">
+    <div class="bt-head"><h2 id="h-recent">Next to expire</h2><a class="bt-link" href="/items">All items</a></div>
+    <ul class="next-list">
+      {% for v in next_items[:3] %}
+      <li>
+        <span class="stamp stamp-{{ v.status }}" aria-hidden="true"><span class="stamp-m">{{ v.item.expiry_date.strftime("%b") }}</span><span class="stamp-d">{{ v.item.expiry_date.day }}</span></span>
+        <div class="next-main"><a href="/items/{{ v.item.id }}">{{ v.item.name }}</a><span class="sub">{{ m.type_icon(v.item.type) }} {{ v.item.type|type_label }}{% if v.item.owner %} &middot; {{ v.item.owner }}{% endif %}</span></div>
+        {{ m.status_badge(v.status) }}
+      </li>
       {% endfor %}
     </ul>
-    <p class="muted insight-note">{% if earlier %}{{ earlier }} already past a month ago. {% endif %}{% if later %}{{ later }} further out.{% endif %}</p>
   </section>
-  <section class="card insight" aria-labelledby="h-types">
-    <h2 id="h-types">By type</h2>
-    <ul class="bars">
-      {% for r in by_type %}
-      <li><span class="bar-label">{{ r.label }}</span>
-        <svg class="bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-bg" width="100" height="6"/><rect class="bar-fill alt" width="{{ r.w }}" height="6"/></svg>
-        <a class="bar-count num" href="/items?type={{ r.type }}">{{ r.count }}</a></li>
+
+  <section class="bt bt-owners" aria-labelledby="h-own">
+    <div class="bt-head"><h2 id="h-own">Who owns what</h2><a class="bt-link" href="/items">Items</a></div>
+    {% if owners_load %}
+    <ul class="owner-list">
+      {% for o in owners_load[:3] %}
+      <li><span class="o-avatar" aria-hidden="true">{{ o.owner[:1]|upper }}</span><span class="o-name">{{ o.owner }}</span><span class="o-dot dot-{{ o.status }}" title="Most urgent: {{ o.status|status_text }}"></span><b class="num">{{ o.count }}</b></li>
       {% endfor %}
     </ul>
+    {% else %}<p class="bt-calm bt-calm-info">{{ m.icon("account") }}<span>Give items an owner to see who has what.</span></p>{% endif %}
   </section>
 </div>
-
-{% if spend_year %}
-<section class="card spend" aria-labelledby="h-spend">
-  <h2 id="h-spend">Renewal spend</h2>
-  <div class="spend-grid">
-    <div><span class="eyebrow">Next 90 days</span>
-      {% for cur, amt in spend_90 %}<p class="spend-amt num">{{ "{:,.2f}".format(amt / 100) }} <span class="muted">{{ cur }}</span></p>{% else %}<p class="muted">Nothing with a cost is due.</p>{% endfor %}</div>
-    <div><span class="eyebrow">Next 12 months</span>
-      {% for cur, amt in spend_year %}<p class="spend-amt num">{{ "{:,.2f}".format(amt / 100) }} <span class="muted">{{ cur }}</span></p>{% endfor %}</div>
-  </div>
-  <p class="muted insight-note">Adds up the cost you entered on items that expire in that time. Totals are kept per currency.</p>
-</section>
-{% endif %}
-
-<h2>Next to expire</h2>
-<div class="table-wrap">
-<table class="stack">
-  <caption class="visually-hidden">The ten items expiring soonest</caption>
-  <thead><tr><th scope="col">Item</th><th scope="col">Owner</th><th scope="col">Time left</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
-  <tbody>
-  {% for v in next_items %}{{ m.item_row(v, false, false, user.can_edit) }}{% endfor %}
-  </tbody>
-</table>
-</div>
-<p class="legend muted">The bar under each date shows the time left over a 90 day runway. The three marks are the 30, 14 and 7 day alert points.</p>
 {% endif %}
 {% endblock %}

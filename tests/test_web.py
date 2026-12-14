@@ -159,7 +159,7 @@ def test_dashboard_status_and_navigation(admin, factory):
     admin.post("/items", {**ITEM, "name": "soon", "expiry_date": soon.isoformat()})
     page = admin.get("/").text
     assert "1 item needs you soon" in page and "1 due within 7 days" in page and "Due within 7 days" in page
-    assert "Up next" in page and "Renew" in page and "Good " in page
+    assert "Renew" in page and "Good " in page and "Up next" in page
     assert 'href="/settings"' in page  # admins see the settings link
 
 

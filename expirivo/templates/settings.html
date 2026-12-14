@@ -42,7 +42,8 @@
   </section>
   <section class="card setting-card" aria-labelledby="h-own">
     <h2 id="h-own">Email item owners</h2>
-    <p class="desc">When an item has an owner email, also send its alerts straight to that person through your first email channel. Each alert is sent once.</p>
+    <p class="desc">Send each item's alerts straight to whoever it is assigned to, through your first email channel. The owner can be a user (by username or name) or an owner email on the item. Each alert is sent once.</p>
+    {% if not has_smtp %}<p class="alert alert-info" role="note"><span class="alert-icon" aria-hidden="true"></span><span>No email channel yet, so nothing can be sent. Add one under Notification channels below.</span></p>{% endif %}
     <form method="post" action="/settings/owner-emails" data-save-on-change>
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
       <div class="switch-row">

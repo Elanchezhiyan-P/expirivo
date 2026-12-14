@@ -1,0 +1,6 @@
+<div class="empty">
+  <span class="empty-icon">{{ m.icon("empty") }}</span>
+  <h2>Nothing is being tracked yet</h2>
+  <p>Add a TLS certificate, domain, API key or licence and Expirivo will alert you before it expires.</p>
+  {% if user.can_edit %}<p><a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add your first item</a></p>{% endif %}
+</div>

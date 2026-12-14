@@ -1,0 +1,37 @@
+{% extends "layout.html" %}
+{% block content %}
+{% import "_macros.html" as m %}
+{% include "_home_head.html" %}
+{% if total == 0 %}{% include "_home_empty.html" %}{% else %}
+<div class="radar-grid">
+  <section class="radar-card" aria-labelledby="h-rd">
+    <div class="bt-head"><h2 id="h-rd">Urgency radar</h2><span class="muted">Closer to the centre means sooner. Position around the circle has no meaning.</span></div>
+    <svg class="radar" viewBox="0 0 560 560" role="img" aria-label="Radar of {{ radar.count }} items by time left">
+      {% for rg in radar.rings %}
+      <circle class="rd-ring" cx="{{ radar.cx }}" cy="{{ radar.cy }}" r="{{ rg.r }}"/>
+      <text class="rd-label" x="{{ radar.cx }}" y="{{ radar.cy - rg.r - 4 }}" text-anchor="middle">{{ rg.label }}</text>
+      {% endfor %}
+      <circle class="rd-core" cx="{{ radar.cx }}" cy="{{ radar.cy }}" r="62"/>
+      <text class="rd-now" x="{{ radar.cx }}" y="{{ radar.cy + 4 }}" text-anchor="middle">Expired</text>
+      {% for d in radar.dots %}
+      <a href="/items/{{ d.id }}"><circle class="rd-dot rd-{{ d.status }}" cx="{{ d.x }}" cy="{{ d.y }}" r="9"><title>{{ d.name }}: {{ d.when }}</title></circle></a>
+      {% endfor %}
+    </svg>
+  </section>
+  <aside class="radar-side">
+    {% include "_home_stats.html" %}
+    <div class="fcard">
+      <h2>Next up</h2>
+      <ul class="next-list">
+        {% for v in next_items[:4] %}
+        <li>{{ m.ring(v) }}
+          <div class="next-main"><a href="/items/{{ v.item.id }}">{{ v.item.name }}</a><span class="sub">{{ v.days_text|capitalize }}</span></div>
+          {% if v.item.source == "ui" and user.can_edit %}<a class="qbtn qbtn-renew" {{ m.modal_link("/items/" ~ v.item.id ~ "/renew") }}>{{ m.icon("renew") }}<span class="ql">Renew</span></a>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </aside>
+</div>
+{% endif %}
+{% endblock %}

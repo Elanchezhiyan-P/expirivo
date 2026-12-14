@@ -8,7 +8,7 @@
     if (skin && /^[a-z]+$/.test(skin)) {
       document.documentElement.setAttribute("data-skin", skin);
     }
-    ["size"].forEach(function (k) {
+    ["size", "layout"].forEach(function (k) {
       var v = localStorage.getItem("expirivo-" + k);
       if (v && /^[a-z]+$/.test(v)) { document.documentElement.setAttribute("data-" + k, v); }
     });

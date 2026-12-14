@@ -6,7 +6,7 @@
 
   <div class="field{% if form.errors.get('name') %} has-error{% endif %}">
     <label for="if-name">Name</label>
-    <div class="input-icon">{{ m.icon("name") }}<input id="if-name" name="name" value="{{ form.name }}" required maxlength="200" autocomplete="off" autofocus placeholder="api.example.com, Stripe key, Datadog licence..."
+    <div class="input-icon">{{ m.icon("name") }}<input id="if-name" name="name" value="{{ form.name }}" required maxlength="200" autocomplete="off" autofocus placeholder="{{ name_hints.get(form.type, 'What are you tracking?') }}"
            aria-describedby="e-name"{% if form.errors.get('name') %} aria-invalid="true"{% endif %}></div>
     <div id="e-name">{{ m.field_error(form.errors.get('name')) }}</div>
   </div>
@@ -14,10 +14,30 @@
   <fieldset class="field type-field{% if form.errors.get('type') %} has-error{% endif %}">
     <legend>Type</legend>
     <div class="type-grid">
-      {% for t in types %}<label class="type-opt"><input type="radio" name="type" value="{{ t }}"{% if t == form.type %} checked{% endif %}><span class="type-card"><span class="type-ico t-{{ t }}">{{ m.type_icon(t) }}</span><span class="type-name">{{ t|type_label }}</span></span></label>{% endfor %}
+      {% for t in types %}<label class="type-opt"><input type="radio" name="type" value="{{ t }}" data-hint="{{ name_hints.get(t, '') }}"{% if t in cost_types %} data-cost="1"{% endif %}{% if t == form.type %} checked{% endif %}><span class="type-card"><span class="type-ico t-{{ t }}">{{ m.type_icon(t) }}</span><span class="type-name">{{ t|type_label }}</span></span></label>{% endfor %}
     </div>
     <div id="e-type">{{ m.field_error(form.errors.get('type')) }}</div>
   </fieldset>
+
+  <div class="type-fields" id="type-fields">
+    {% for t in types %}{% set specs = type_fields.get(t, []) %}
+    <fieldset class="tf" data-for="{{ t }}"{% if t != form.type or not specs %} hidden disabled{% endif %}>
+      <legend>{{ t|type_label }} details</legend>
+      <div class="tf-grid">
+        {% for sp in specs %}
+        {% set val = form.attrs.get(sp.key, "") if t == form.type else "" %}
+        <div class="field{% if t == form.type and form.errors.get('attr_' ~ sp.key) %} has-error{% endif %}">
+          <label for="tf-{{ t }}-{{ sp.key }}">{{ sp.label }}</label>
+          {% if sp.options %}<select id="tf-{{ t }}-{{ sp.key }}" name="attr_{{ sp.key }}"><option value="">Not set</option>{% for o in sp.options %}<option value="{{ o }}"{% if o == val %} selected{% endif %}>{{ o }}</option>{% endfor %}</select>
+          {% else %}<input id="tf-{{ t }}-{{ sp.key }}" name="attr_{{ sp.key }}" value="{{ val }}" maxlength="200" placeholder="{{ sp.placeholder }}" autocomplete="off">{% endif %}
+          {% if sp.hint %}<p class="hint">{{ sp.hint }}</p>{% endif %}
+          {% if t == form.type %}{{ m.field_error(form.errors.get('attr_' ~ sp.key)) }}{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </fieldset>
+    {% endfor %}
+  </div>
 
   <div class="field-row">
     <div class="field{% if form.errors.get('expiry_date') %} has-error{% endif %}">
@@ -37,6 +57,7 @@
     <div class="field{% if form.errors.get('owner') %} has-error{% endif %}">
       <label for="if-owner">Owner</label>
       <div class="input-icon">{{ m.icon("account") }}<input id="if-owner" name="owner" value="{{ form.owner }}" maxlength="100" aria-describedby="h-owner e-owner" list="owner-options" autocomplete="off" placeholder="Person or team"></div>
+      <ul id="owner-people" hidden>{% for p in owner_people %}<li data-name="{{ p.name }}" data-email="{{ p.email }}"></li>{% endfor %}</ul>
       <datalist id="owner-options">{% for o in owner_options %}<option value="{{ o }}">{% endfor %}</datalist>
       <p id="h-owner" class="hint">Pick a user to alert them by email.</p>
       <div id="e-owner">{{ m.field_error(form.errors.get('owner')) }}</div>
@@ -51,7 +72,7 @@
     <div id="e-tags">{{ m.field_error(form.errors.get('tags')) }}</div>
   </div>
 
-  <details class="more"{% if form.errors.get('renewal_link') or form.errors.get('thresholds') or form.errors.get('notes') or form.errors.get('owner_email') or form.errors.get('cost') or form.errors.get('currency') or form.renewal_link or form.thresholds or form.notes or form.owner_email or form.cost %} open{% endif %}>
+  <details class="more"{% if form.type in cost_types %} open{% elif form.errors.get('renewal_link') or form.errors.get('thresholds') or form.errors.get('notes') or form.errors.get('owner_email') or form.errors.get('cost') or form.errors.get('currency') or form.renewal_link or form.thresholds or form.notes or form.owner_email or form.cost %} open{% endif %}>
     <summary>More options <span class="more-hint">cost, owner email, renewal link, alerts, notes</span></summary>
 
     <div class="field-row">

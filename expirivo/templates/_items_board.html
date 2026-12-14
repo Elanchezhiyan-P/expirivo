@@ -1,0 +1,32 @@
+{% import "_macros.html" as m %}
+<div id="items-table" class="board-wrap" aria-live="polite">
+{% if not items %}
+  <div class="empty">
+    <span class="empty-icon">{{ m.icon("empty") }}</span>
+    {% if filtered %}
+      <h2>No items match these filters</h2>
+      <p>Remove a filter or <a href="/items?view=board">clear them all</a> to see everything.</p>
+    {% else %}
+      <h2>{% if archived_view %}The archive is empty{% else %}Nothing is being tracked yet{% endif %}</h2>
+      <p>{% if archived_view %}Archived items wait here until you restore or delete them.{% else %}Add the first certificate, domain, key or licence you want to hear about before it expires.{% endif %}</p>
+      {% if user.can_edit and not archived_view %}<p><a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add an item</a></p>{% endif %}
+    {% endif %}
+  </div>
+{% else %}
+  <div class="board">
+    {% for lane in lanes %}
+    <section class="lane lane-{{ lane.key }}" aria-labelledby="lane-{{ lane.key }}">
+      <header class="lane-head">
+        <h2 id="lane-{{ lane.key }}">{{ lane.label }}</h2>
+        <span class="lane-count">{{ lane.views|length }}</span>
+        <p class="lane-hint">{{ lane.hint }}</p>
+      </header>
+      <div class="lane-body">
+        {% for v in lane.views %}{{ m.board_card(v, user.can_edit) }}{% else %}<p class="lane-empty">Nothing here</p>{% endfor %}
+      </div>
+    </section>
+    {% endfor %}
+  </div>
+  {% if board_cut %}<p class="muted">Showing the 100 soonest of {{ total }} items. Use the filters to narrow it down.</p>{% endif %}
+{% endif %}
+</div>

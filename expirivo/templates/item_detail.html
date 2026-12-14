@@ -58,6 +58,8 @@
 <h2 id="h-det">Details</h2>
 <dl class="meta">
   <dt>Type</dt><dd>{{ it.type|type_label }}</dd>
+  {% for label, val in details %}<dt>{{ label }}</dt><dd>{{ val }}</dd>
+  {% endfor %}
   <dt>Owner</dt><dd>{% if it.owner %}{{ it.owner }}{% else %}-{% endif %}{% if it.owner_email %} <span class="muted">&middot; {{ it.owner_email }}</span>{% endif %}</dd>
   <dt>Renewal cost</dt><dd>{% if it.cost_text %}{{ it.cost_text }}{% else %}-{% endif %}</dd>
   <dt>Tags</dt><dd>{% for t in it.tags %}<span class="tag">{{ t }}</span> {% else %}-{% endfor %}</dd>

@@ -27,6 +27,11 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - Archive instead of delete: archived items stop alerting and leave every list, and can be restored; permanent deletion only happens from the archive. Duplicate an item from its page.
 - A read-only Viewer role that can look at items but not add, edit, archive or delete them.
 - A redesigned sign-in page, docs/git.md (Git workflow) and an updated README.
+- Board view (urgency lanes with countdown rings) and a month calendar page; bulk and owner features share one date model.
+- Four home screens (Cards, Briefing, Heatmap, Radar), chosen on the home page or under Account > Appearance.
+- Type-specific fields on items (for example registrar for domains, vendor and billing cycle for subscriptions), stored in a new `attrs` column (migration 0004) and shown on the item page.
+- Alerts reach whoever an item is assigned to: an owner name is matched to a user (username, email, or `first last` for `first.last@`), so owners saved without an email still get emailed.
+- Redesigned Users screen (people cards, role tiles, no page scroll) and a more compact, aligned layout across pages.
 
 ### Changed
 

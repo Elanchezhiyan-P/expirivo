@@ -123,6 +123,7 @@ class ItemForm:
     owner_email: str = ""
     cost: str = ""
     currency: str = ""
+    attrs: dict[str, str] = field(default_factory=dict)
     id: int = 0
     editing: bool = False
     errors: dict[str, str] = field(default_factory=dict)
@@ -141,6 +142,7 @@ class ItemForm:
             owner_email=item.owner_email,
             cost=cost_input(item.cost_minor),
             currency=item.currency,
+            attrs=dict(item.attrs or {}),
             id=item.id,
             editing=True,
         )
@@ -200,6 +202,13 @@ class ItemForm:
             self.errors["currency"] = "Use a 3 letter currency code such as USD."
         elif cost_minor and not self.currency:
             self.errors["currency"] = "Choose a currency for the cost."
+        clean_attrs: dict[str, str] = {}
+        for spec in c.TYPE_FIELDS.get(self.type, []):
+            val = " ".join(str(self.attrs.get(spec["key"], "")).split())[:200]
+            if val and spec["options"] and val not in spec["options"]:
+                self.errors[f"attr_{spec['key']}"] = f"Choose one of: {', '.join(spec['options'])}."
+            elif val:
+                clean_attrs[spec["key"]] = val
         if self.errors or expiry is None:
             return None
         return ItemData(
@@ -214,6 +223,7 @@ class ItemForm:
             owner_email=self.owner_email,
             cost_minor=cost_minor,
             currency=self.currency if cost_minor else "",
+            attrs=clean_attrs,
         )
 
 

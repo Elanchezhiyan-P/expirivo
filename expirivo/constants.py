@@ -28,6 +28,66 @@ TYPE_LABELS = {
     "other": "Other",
 }
 
+ENVIRONMENTS = ["Production", "Staging", "Development", "Other"]
+YES_NO = ["Yes", "No"]
+
+
+def _f(key: str, label: str, placeholder: str = "", options: list[str] | None = None, hint: str = "") -> dict:
+    return {"key": key, "label": label, "placeholder": placeholder, "options": options or [], "hint": hint}
+
+
+# What each type needs to know besides name, date and owner. Never a secret value.
+TYPE_FIELDS: dict[str, list[dict]] = {
+    "certificate": [
+        _f("host", "Host or domain", "api.example.com"),
+        _f("issuer", "Issuer (CA)", "Let's Encrypt, DigiCert..."),
+        _f("auto_renew", "Renews automatically", options=YES_NO),
+    ],
+    "domain": [
+        _f("registrar", "Registrar", "GoDaddy, Namecheap, Route 53..."),
+        _f("auto_renew", "Renews automatically", options=YES_NO),
+    ],
+    "api_key": [
+        _f("service", "Service or provider", "Stripe, GitHub, AWS..."),
+        _f("environment", "Environment", options=ENVIRONMENTS),
+        _f("used_by", "Where it is used", "Billing service, CI pipeline...", hint="Describe it. Never paste the key."),
+    ],
+    "client_secret": [
+        _f("app", "App or client ID", "Billing app"),
+        _f("tenant", "Tenant or directory", "contoso.onmicrosoft.com"),
+        _f("environment", "Environment", options=ENVIRONMENTS),
+    ],
+    "license": [
+        _f("vendor", "Vendor", "Datadog, JetBrains..."),
+        _f("seats", "Seats or quantity", "25"),
+        _f("license_ref", "Order or licence reference", "PO-1042", hint="A reference, not the licence key."),
+    ],
+    "subscription": [
+        _f("vendor", "Vendor", "Slack, Figma..."),
+        _f("plan", "Plan or account", "Business, team-42"),
+        _f("billing", "Billing cycle", options=["Monthly", "Quarterly", "Yearly"]),
+        _f("auto_renew", "Renews automatically", options=YES_NO),
+    ],
+    "contract": [
+        _f("vendor", "Vendor", "Dell, Microsoft..."),
+        _f("contract_no", "Contract or PO number", "C-2026-117"),
+        _f("contact", "Vendor contact", "Name or email"),
+    ],
+    "other": [],
+}
+# Types that normally carry a price: the form opens the cost fields for them.
+COST_TYPES = {"domain", "license", "subscription", "contract"}
+NAME_HINTS = {
+    "certificate": "api.example.com",
+    "domain": "example.com",
+    "api_key": "Stripe live API key",
+    "client_secret": "Entra client secret: billing",
+    "license": "Datadog licence",
+    "subscription": "Slack Business+",
+    "contract": "Dell ProSupport",
+    "other": "What are you tracking?",
+}
+
 SOURCE_UI = "ui"
 SOURCE_INVENTORY = "inventory"
 SOURCE_TLS = "tls-probe"

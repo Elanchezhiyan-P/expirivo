@@ -46,6 +46,33 @@
 {% if msg %}<p class="field-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>{{ msg }}</p>{% endif %}
 {%- endmacro %}
 
+{% macro ring(v) -%}
+<span class="ring ring-{{ v.status }}" role="img" aria-label="{{ v.days_text }}"><svg viewBox="0 0 40 40" aria-hidden="true"><circle class="ring-bg" cx="20" cy="20" r="16"/><circle class="ring-fg" cx="20" cy="20" r="16" stroke-dasharray="{{ 100.5 if v.days < 0 else (v.runway_pct * 1.005)|round(1) }} 100.5" transform="rotate(-90 20 20)"/></svg><b>{{ "-" if v.days < 0 }}{{ v.days_abs }}</b></span>
+{%- endmacro %}
+
+{% macro board_card(v, can_edit) -%}
+<article class="bcard bcard-{{ v.status }}">
+  <div class="bcard-top">
+    {{ ring(v) }}
+    <div class="bcard-main">
+      <a class="bcard-name" href="/items/{{ v.item.id }}">{{ v.item.name }}</a>
+      <span class="sub">{{ type_icon(v.item.type) }} {{ v.item.type|type_label }}</span>
+    </div>
+  </div>
+  <div class="bcard-meta">
+    <span>{{ v.item.expiry_date|fmt_date }}</span>
+    {% if v.item.owner %}<span class="muted">{{ v.item.owner }}</span>{% endif %}
+    {% if v.item.cost_text %}<span class="muted">{{ v.item.cost_text }}</span>{% endif %}
+  </div>
+  <div class="bcard-actions">
+    {% if v.item.source == "ui" and can_edit and not v.item.archived %}
+    <a class="qbtn qbtn-renew" {{ modal_link("/items/" ~ v.item.id ~ "/renew") }}>{{ icon("renew") }}<span class="ql">Renew</span></a>
+    <a class="qbtn" {{ modal_link("/items/" ~ v.item.id ~ "/edit") }}>{{ icon("edit") }}<span class="ql">Edit</span></a>
+    {% else %}<a class="qbtn" href="/items/{{ v.item.id }}">Open</a>{% endif %}
+  </div>
+</article>
+{%- endmacro %}
+
 {% macro type_icon(t) -%}{{ icon("t-" ~ t) }}{%- endmacro %}
 
 {% macro item_row(v, show_tags, select=false, can_edit=true) -%}
@@ -78,7 +105,7 @@
   <a href="/settings/tokens"{% if active == "tokens" %} aria-current="page"{% endif %}>API tokens</a>
   <a href="/settings/users"{% if active == "users" %} aria-current="page"{% endif %}>Users</a>
   <a href="/settings/alerts"{% if active == "alerts" %} aria-current="page"{% endif %}>Alert history</a>
-  <a href="/settings/calendar"{% if active == "calendar" %} aria-current="page"{% endif %}>Calendar</a>
+  <a href="/settings/calendar"{% if active == "calendar" %} aria-current="page"{% endif %}>Calendar feed</a>
   <a href="/settings/audit"{% if active == "audit" %} aria-current="page"{% endif %}>Audit log</a>
   <a href="/settings/health"{% if active == "health" %} aria-current="page"{% endif %}>Health</a>
 </nav>

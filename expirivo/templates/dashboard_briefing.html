@@ -1,0 +1,48 @@
+{% extends "layout.html" %}
+{% block content %}
+{% import "_macros.html" as m %}
+{% include "_home_head.html" %}
+{% if total == 0 %}{% include "_home_empty.html" %}{% else %}
+<div class="brief-grid">
+  <div class="brief">
+    {% for key, label in (("now", "Needs you now"), ("month", "Coming up this month"), ("later", "Further out")) %}
+    {% set rows = groups[key] %}
+    <section class="brief-sec brief-{{ key }}" aria-labelledby="b-{{ key }}">
+      <h2 id="b-{{ key }}">{{ label }} <span class="lane-count">{{ rows|length }}</span></h2>
+      {% if rows %}
+      <ul class="brief-list">
+        {% for v in rows[:6 if key != "later" else 3] %}
+        <li>
+          <p><a href="/items/{{ v.item.id }}">{{ v.item.name }}</a>
+            {% if v.days < 0 %}expired <strong>{{ v.days_abs }} day{{ "s" if v.days_abs != 1 }} ago</strong>{% elif v.days == 0 %}expires <strong>today</strong>{% else %}expires in <strong>{{ v.days }} day{{ "s" if v.days != 1 }}</strong>{% endif %}
+            <span class="muted">({{ v.item.expiry_date|fmt_date }}{% if v.item.owner %}, {{ v.item.owner }}{% endif %}).</span></p>
+          <div class="brief-actions">
+            {% if v.item.source == "ui" and user.can_edit %}<a class="qbtn qbtn-renew" {{ m.modal_link("/items/" ~ v.item.id ~ "/renew") }}>{{ m.icon("renew") }}<span class="ql">Renew</span></a>{% endif %}
+            <a class="qbtn" href="/items/{{ v.item.id }}">Open</a>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% if rows|length > (6 if key != "later" else 3) %}<p class="muted brief-more"><a href="/items?view=board">{{ rows|length - (6 if key != "later" else 3) }} more on the board</a></p>{% endif %}
+      {% else %}
+      <p class="brief-clear">{{ "Nothing needs you right now. Enjoy the quiet." if key == "now" else "Nothing here." }}</p>
+      {% endif %}
+    </section>
+    {% endfor %}
+  </div>
+  <aside class="brief-side">
+    {% include "_home_stats.html" %}
+    <div class="fcard">
+      <h2>Renewal spend</h2>
+      {% if spend_year %}{% for cur, amt in spend_90 %}<p class="spend-amt num">{{ "{:,.2f}".format(amt / 100) }} <span class="muted">{{ cur }} in 90 days</span></p>{% endfor %}{% for cur, amt in spend_year %}<p class="spend-amt num">{{ "{:,.2f}".format(amt / 100) }} <span class="muted">{{ cur }} in 12 months</span></p>{% endfor %}
+      {% else %}<p class="muted">Add a renewal cost to your items to see spend here.</p>{% endif %}
+    </div>
+    <div class="fcard fcard-links">
+      <a href="/items?view=board">{{ m.icon("dashboard") }} Board view</a>
+      <a href="/schedule">{{ m.icon("calendar") }} Calendar</a>
+      {% if user.is_admin %}<a href="/settings/alerts">{{ m.icon("bell") }} Alert history</a>{% endif %}
+    </div>
+  </aside>
+</div>
+{% endif %}
+{% endblock %}

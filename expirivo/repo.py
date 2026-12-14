@@ -93,6 +93,24 @@ def get_user_by_username(db: Session, username: str) -> User | None:
     return db.scalar(select(User).where(func.lower(User.username) == username.lower()))
 
 
+def owner_key_matches(owner: str, username: str, email: str) -> bool:
+    """True when a free-text owner names this person: username, email, or ``first last`` for ``first.last@``."""
+    key = " ".join(owner.lower().split())
+    if not key:
+        return False
+    dotted = key.replace(" ", ".")
+    local = email.lower().split("@")[0] if email else ""
+    return key in (username.lower(), email.lower()) or dotted in (username.lower(), local)
+
+
+def resolve_owner_email(db: Session, owner: str) -> str:
+    """The email of the active user an owner name refers to, or an empty string."""
+    for u in db.scalars(select(User).where(User.disabled.is_(False), User.email != "")):
+        if owner_key_matches(owner, u.username, u.email):
+            return u.email
+    return ""
+
+
 def list_users(db: Session) -> list[User]:
     return list(db.scalars(select(User).order_by(func.lower(User.username))))
 
@@ -197,6 +215,7 @@ class ItemData:
     owner_email: str | None = None
     cost_minor: int | None = None
     currency: str | None = None
+    attrs: dict | None = None
 
 
 def normalize_tags(tags: list[str]) -> list[str]:
@@ -213,6 +232,8 @@ def _apply(item: Item, d: ItemData) -> None:
         item.cost_minor = d.cost_minor
     if d.currency is not None:
         item.currency = d.currency
+    if d.attrs is not None:
+        item.attrs = d.attrs
     item.updated_at = _now()
     wanted = normalize_tags(d.tags)
     item.tag_rows = [t for t in item.tag_rows if t.tag in wanted]
@@ -259,6 +280,16 @@ def get_item_by_external(db: Session, source: str, external_id: str) -> Item | N
 def all_items(db: Session) -> list[Item]:
     """Every active (not archived) item, soonest first."""
     return list(db.scalars(select(Item).where(Item.archived_at.is_(None)).order_by(Item.expiry_date, Item.id)))
+
+
+def items_between(db: Session, start: date, end: date) -> list[Item]:
+    """Active items whose expiry date falls in [start, end], soonest first."""
+    stmt = (
+        select(Item)
+        .where(Item.archived_at.is_(None), Item.expiry_date >= start, Item.expiry_date <= end)
+        .order_by(Item.expiry_date, Item.id)
+    )
+    return list(db.scalars(stmt))
 
 
 def set_archived(db: Session, item: Item, archived: bool) -> None:

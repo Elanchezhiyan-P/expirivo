@@ -1,0 +1,12 @@
+<div class="home-head">
+  <div>
+    <h1><span data-greeting>{{ greeting }}</span>, {{ user.username }}</h1>
+    <p class="lede">{% if urgent %}{{ urgent }} item{% if urgent != 1 %}s need{% else %} needs{% endif %} you soon{% if expired_count %}: {{ expired_count }} already expired{% endif %}{% if expired_count and due7_count %}, {% elif due7_count %}: {% endif %}{% if due7_count %}{{ due7_count }} due within 7 days{% endif %}.
+      {% elif due30_count %}Nothing is urgent. {{ due30_count }} item{% if due30_count != 1 %}s expire{% else %} expires{% endif %} in the next 30 days.
+      {% else %}Everything is on track. {{ total }} item{% if total != 1 %}s are{% else %} is{% endif %} being watched for you.{% endif %}</p>
+  </div>
+  <div class="actions">
+    {% include "_home_switch.html" %}
+    {% if user.can_edit %}<a class="btn btn-primary" href="/items/new" hx-get="/items/new" hx-target="#modal-body" hx-swap="innerHTML">{{ m.icon("plus") }} Add item</a>{% endif %}
+  </div>
+</div>
