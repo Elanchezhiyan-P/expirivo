@@ -14,9 +14,9 @@ Self-hosted expiry tracker for DevOps teams. Track TLS certificates, domains, AP
 |---|---|
 | ![Items](docs/screenshots/items.jpg) | ![Detail](docs/screenshots/item-detail.jpg) |
 
-| Settings | Phone, dark theme |
+| Alerts | Phone, dark theme |
 |---|---|
-| ![Settings](docs/screenshots/settings.jpg) | ![Mobile](docs/screenshots/mobile-dark.jpg) |
+| ![Alerts](docs/screenshots/settings.jpg) | ![Mobile](docs/screenshots/mobile-dark.jpg) |
 
 | Create and edit in a dialog | API tokens |
 |---|---|
