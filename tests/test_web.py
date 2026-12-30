@@ -43,7 +43,7 @@ def add_user(factory, username: str, role: str) -> None:
 def test_setup_gate_and_single_admin(b):
     r = b.get("/")
     assert r.status_code == 303 and r.headers["location"] == "/setup"
-    assert "Create administrator" in b.get("/setup").text
+    assert "Create account" in b.get("/setup").text
     bad = b.post("/setup", {"username": "a", "password": "short", "confirm": "x"})
     assert bad.status_code == 422 and "at least 12" in bad.text
     b.setup_and_login()
@@ -62,7 +62,16 @@ def test_setup_creates_master_key_when_missing(factory, tmp_path):
     br.app.state.box = br.box
     assert not br.box.ready
     br.get("/setup")
-    r = br.post("/setup", {"username": "admin", "email": "", "password": PASSWORD, "confirm": PASSWORD})
+    r = br.post(
+        "/setup",
+        {
+            "first_name": "Ada",
+            "username": "admin",
+            "email": "admin@gmail.com",
+            "password": PASSWORD,
+            "confirm": PASSWORD,
+        },
+    )
     assert r.status_code == 200 and "Save your master key" in r.text
     saved = key_file.read_text(encoding="utf-8").strip()
     assert saved in r.text
@@ -81,7 +90,16 @@ def test_setup_reports_unwritable_key_location(factory, tmp_path):
     br = Browser(factory, cfg=cfg)
     br.app.state.box = secretbox.Box(None)
     br.get("/setup")
-    r = br.post("/setup", {"username": "admin", "email": "", "password": PASSWORD, "confirm": PASSWORD})
+    r = br.post(
+        "/setup",
+        {
+            "first_name": "Ada",
+            "username": "admin",
+            "email": "admin@gmail.com",
+            "password": PASSWORD,
+            "confirm": PASSWORD,
+        },
+    )
     assert r.status_code == 500 and "Cannot create the master key file" in r.text
     assert br.get("/setup").status_code == 200  # no admin was created
 

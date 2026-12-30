@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from .. import constants as c
-from .. import repo
+from .. import repo, tenancy
 from ..engine import STATUSES, days_until, status_for_days
 from ..models import ApiToken, Item
 from ..repo import ItemData, ListFilter
@@ -60,6 +60,7 @@ def authenticate(scope: str):  # noqa: ANN201
             raise ApiError(401, "invalid token", {"WWW-Authenticate": 'Bearer realm="expirivo", error="invalid_token"'})
         if scope == c.SCOPE_WRITE and tok.scope != c.SCOPE_WRITE:
             raise ApiError(403, "this token is read-only")
+        tenancy.set_scope(db, tok.org_id)
         repo.touch_api_token(db, tok)
         db.commit()
         return tok
@@ -199,8 +200,8 @@ def validate_input(body: object) -> ItemData:
     )
 
 
-@router.put("/items/{external_id}", dependencies=[write_auth])
-async def put_item(external_id: str, request: Request):
+@router.put("/items/{external_id}")
+async def put_item(external_id: str, request: Request, token: ApiToken = write_auth):
     """Create or update (idempotently) the API-managed item with this external id."""
     if not EXTERNAL_ID_RE.match(external_id):
         raise ApiError(400, "external id must be 1-100 characters from A-Z a-z 0-9 . _ : -")
@@ -217,6 +218,7 @@ async def put_item(external_id: str, request: Request):
 
     def work() -> tuple[dict, bool]:
         with request.app.state.factory() as db:
+            tenancy.set_scope(db, token.org_id)
             found, created = repo.upsert_external(db, c.SOURCE_API, data)
             db.commit()
             return to_json(found, t), created

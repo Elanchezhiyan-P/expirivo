@@ -16,6 +16,36 @@ from ..repo import ItemData, normalize_tags
 RUNWAY_DAYS = 90
 PAGE_SIZE = 20
 
+EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s.]{2,}")
+# Company domains are welcome; throwaway mailbox services (and their subdomains) are not.
+DISPOSABLE_EMAIL_DOMAINS = frozenset(
+    """10minutemail.com dispostable.com emailondeck.com fakeinbox.com getairmail.com getnada.com grr.la
+    guerrillamail.com guerrillamail.net maildrop.cc mailinator.com mailnesia.com mintemail.com moakt.com
+    mohmal.com mytemp.email sharklasers.com spamgourmet.com temp-mail.org tempmail.com tempmailo.com
+    throwawaymail.com trashmail.com yopmail.com""".split()  # noqa: SIM905 - easier to extend as text
+)
+DISPOSABLE_MESSAGE = "Temporary email addresses are not accepted. Use your work or personal address."
+
+
+def is_disposable(domain: str) -> bool:
+    labels = domain.lower().split(".")
+    return any(".".join(labels[i:]) in DISPOSABLE_EMAIL_DOMAINS for i in range(len(labels) - 1))
+
+
+def username_base(email: str) -> str:
+    """The internal account name for an email: its local part, limited to the characters a username allows."""
+    base = re.sub(r"[^A-Za-z0-9._-]+", "-", email.split("@", 1)[0]).strip("-.")[:60]
+    return base if len(base) >= 3 else f"user-{base}"
+
+
+def email_error(email: str) -> str:
+    """Why an account email is not acceptable, or an empty string."""
+    if len(email) > 254 or not EMAIL_RE.fullmatch(email):
+        return "Enter a valid email address."
+    if is_disposable(email.rsplit("@", 1)[1]):
+        return DISPOSABLE_MESSAGE
+    return ""
+
 
 def days_text(d: int) -> str:
     if d < -1:
@@ -83,7 +113,7 @@ def segments(counts: dict[Status, int], total: int) -> list[Segment]:
 
 
 _COST_RE = re.compile(r"^\d{1,10}(\.\d{1,2})?$")
-_CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
+CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
 
 
 def cost_input(minor: int) -> str:
@@ -198,12 +228,12 @@ class ItemForm:
                 self.errors["cost"] = "Enter an amount such as 1200 or 1200.50."
             else:
                 cost_minor = round(float(raw_cost) * 100)
-        if self.currency and not _CURRENCY_RE.match(self.currency):
+        if self.currency and not CURRENCY_RE.match(self.currency):
             self.errors["currency"] = "Use a 3 letter currency code such as USD."
         elif cost_minor and not self.currency:
             self.errors["currency"] = "Choose a currency for the cost."
         clean_attrs: dict[str, str] = {}
-        for spec in c.TYPE_FIELDS.get(self.type, []):
+        for spec in [*c.TYPE_FIELDS.get(self.type, []), *c.COMMON_FIELDS]:
             val = " ".join(str(self.attrs.get(spec["key"], "")).split())[:200]
             if val and spec["options"] and val not in spec["options"]:
                 self.errors[f"attr_{spec['key']}"] = f"Choose one of: {', '.join(spec['options'])}."
@@ -236,7 +266,31 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]{3,64}$")
 class AccountForm:
     username: str = ""
     email: str = ""
+    first_name: str = ""
+    last_name: str = ""
     errors: dict[str, str] = field(default_factory=dict)
+
+
+def missing_character_kinds(password: str) -> list[str]:
+    """What a new password still lacks. The live checklist in app.js applies the same four rules."""
+    rules = (
+        ("a small letter", str.islower),
+        ("a capital letter", str.isupper),
+        ("a number", str.isdecimal),
+        ("a symbol", lambda ch: not (ch.isalnum() or ch.isspace())),
+    )
+    return [name for name, has in rules if not any(map(has, password))]
+
+
+def name_errors(first_name: str, last_name: str, required: bool) -> dict[str, str]:
+    errs: dict[str, str] = {}
+    if required and not first_name:
+        errs["first_name"] = "Enter a first name."
+    elif len(first_name) > 64:
+        errs["first_name"] = "Use at most 64 characters."
+    if len(last_name) > 64:
+        errs["last_name"] = "Use at most 64 characters."
+    return errs
 
 
 def validate_account(username: str, email: str, password: str, confirm: str, need_password: bool) -> dict[str, str]:
@@ -245,13 +299,15 @@ def validate_account(username: str, email: str, password: str, confirm: str, nee
     errs: dict[str, str] = {}
     if not USERNAME_RE.match(username):
         errs["username"] = "Use 3-64 letters, digits, dot, dash or underscore."
-    if email and ("@" not in parseaddr(email)[1] or len(email) > 254):
-        errs["email"] = "Enter a valid email address or leave it empty."
+    if problem := email_error(email):
+        errs["email"] = problem
     if need_password or password:
         if len(password) < MIN_PASSWORD_LEN:
             errs["password"] = "Use at least 12 characters."
         elif len(password) > MAX_PASSWORD_LEN:
             errs["password"] = "Use at most 128 characters."
+        elif missing := missing_character_kinds(password):
+            errs["password"] = f"Add {', '.join(missing)}."
         elif password != confirm:
             errs["confirm"] = "The passwords do not match."
     return errs

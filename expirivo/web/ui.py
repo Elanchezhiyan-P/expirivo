@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import logging
-import math
 import threading
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -15,8 +14,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from .. import constants as c
-from .. import notify, repo, secretbox
-from ..engine import STATUSES, Status, effective_thresholds, status_for_days
+from .. import demo, notify, repo, secretbox, tenancy
+from ..engine import STATUSES, Status, effective_thresholds
 from ..models import User
 from ..repo import ConflictError, ListFilter
 from ..scheduler import (
@@ -30,6 +29,7 @@ from ..security import hash_token, new_token
 from ..sources.rdap import validate_domain
 from ..sources.tlsprobe import validate_target
 from .core import (
+    ENV,
     SESSION_COOKIE,
     AppError,
     audit,
@@ -48,11 +48,14 @@ from .core import (
     set_session_cookie,
 )
 from .views import (
+    CURRENCY_RE,
+    DISPOSABLE_EMAIL_DOMAINS,
     PAGE_SIZE,
     AccountForm,
     ChannelForm,
     ItemForm,
-    segments,
+    name_errors,
+    username_base,
     validate_account,
     view_item,
     view_items,
@@ -60,6 +63,10 @@ from .views import (
 
 log = logging.getLogger("expirivo.web")
 router = APIRouter()
+# For the live email check in the browser, so the lists live in one place.
+ENV.globals.update(
+    disposable_domains=" ".join(sorted(DISPOSABLE_EMAIL_DOMAINS)),
+)
 protected = [Depends(csrf_protect)]
 
 
@@ -94,6 +101,16 @@ def healthz(request: Request, db: Session = Depends(get_db)) -> Response:
     return Response('{"status":"ok"}', media_type="application/json", headers={"Cache-Control": "no-store"})
 
 
+def _free_username(db: Session, email: str) -> str:
+    """An unused account name derived from the email, so the forms need not ask for one."""
+    base = username_base(email)
+    name, n = base, 1
+    while name.lower() == demo.USERNAME or repo.get_user_by_username(db, name):
+        n += 1
+        name = f"{base}-{n}"
+    return name
+
+
 @router.get("/setup")
 def setup_form(request: Request, db: Session = Depends(get_db), _u: User | None = Depends(optional_user)):
     if _setup_done(request, db):
@@ -108,13 +125,19 @@ def setup_submit(
     email: str = Form(""),
     password: str = Form(""),
     confirm: str = Form(""),
+    first_name: str = Form(""),
+    last_name: str = Form(""),
     db: Session = Depends(get_db),
     _u: User | None = Depends(optional_user),
 ):
     if _setup_done(request, db):
         raise AppError(403, "Setup already completed", "An administrator account already exists.")
-    form = AccountForm(username=username.strip(), email=email.strip())
+    email = email.strip()
+    # The form has no username field: it is derived from the email.
+    form = AccountForm(username=username.strip() or _free_username(db, email), email=email)
+    form.first_name, form.last_name = first_name.strip(), last_name.strip()
     form.errors = validate_account(form.username, form.email, password, confirm, True)
+    form.errors.update(name_errors(form.first_name, form.last_name, True))
     if form.errors:
         return render(request, "setup.html", "Set up Expirivo", status=422, form=form)
     st = request.app.state
@@ -128,13 +151,15 @@ def setup_submit(
         except OSError as e:
             log.error("cannot write master key file %s: %s", path, e)
             form.errors = {
-                "username": f"Cannot create the master key file at {path} ({e.strerror or e}). "
+                "form": f"Cannot create the master key file at {path} ({e.strerror or e}). "
                 "Make that location writable, or set EXPIRIVO_MASTER_KEY or EXPIRIVO_MASTER_KEY_FILE."
             }
             return render(request, "setup.html", "Set up Expirivo", status=500, form=form)
         st.box.install(secretbox.decode_key(new_key))
     try:
-        repo.create_first_admin(db, form.username, form.email, st.hasher.hash(password))
+        tenancy.set_scope(db, repo.default_org_id(db))
+        admin = repo.create_first_admin(db, form.username, form.email, st.hasher.hash(password))
+        admin.first_name, admin.last_name = form.first_name, form.last_name
         db.commit()
     except ConflictError as e:
         db.rollback()
@@ -161,17 +186,37 @@ def _login_page(request: Request, status: int = 200, username: str = "", error: 
         username=username,
         error=error,
         oidc_name=prov.name if prov else "",
+        demo=request.app.state.cfg.demo,
     )
 
 
 @router.get("/login")
 def login_form(request: Request, user: User | None = Depends(optional_user)):
-    if user:
+    if user and not demo.is_guest(user):
         return redirect(request, "/")
     return _login_page(request)
 
 
-def start_session(request: Request, db: Session, user: User, response: Response) -> None:
+@router.post("/demo", dependencies=protected)
+def demo_login(request: Request, db: Session = Depends(get_db), _u: User | None = Depends(optional_user)):
+    st = request.app.state
+    if not st.cfg.demo:
+        raise AppError(404, "Not found", "Guest access is not enabled.")
+    guest = demo.guest_user(db, datetime.now(st.cfg.zone).date())
+    if guest is None:
+        db.rollback()
+        raise AppError(403, "Demo unavailable", "This installation holds real data, so guest access is off.")
+    resp = redirect(request, "/")
+    start_session(request, db, guest, resp)
+    return resp
+
+
+def start_session(request: Request, db: Session, user: User, response: Response, action: str = "") -> None:
+    """Sign the user in to their first organisation, recording ``action`` in its audit log."""
+    org_id = next((i for i, _ in repo.user_organisations(db, user.id)), None)
+    tenancy.set_scope(db, org_id)
+    if action and org_id is not None:
+        audit(db, user, action)
     token, hashed = new_token()
     repo.create_session(
         db,
@@ -180,6 +225,7 @@ def start_session(request: Request, db: Session, user: User, response: Response)
         request.app.state.cfg.session_ttl,
         ip=client_ip(request),
         user_agent=request.headers.get("user-agent", ""),
+        org_id=org_id,
     )
     db.commit()
     set_session_cookie(response, token, request.app.state.cfg.session_ttl)
@@ -195,7 +241,12 @@ def login_submit(
 ):
     st = request.app.state
     username = username.strip()
-    keys = [f"ip:{client_ip(request)}", f"user:{username.lower()}"]
+    # A username never contains "@", but try it first for accounts created by single sign-on.
+    user = repo.get_user_by_username(db, username)
+    if user is None and "@" in username:
+        user = repo.get_user_by_unique_email(db, username)
+    # Count failures per account, so signing in by email and by username share one limit.
+    keys = [f"ip:{client_ip(request)}", f"user:{(user.username if user else username).lower()}"]
     for k in keys:
         blocked, wait = st.limiter.blocked(k)
         if blocked:
@@ -206,9 +257,8 @@ def login_submit(
     def fail() -> HTMLResponse:
         for k in keys:
             st.limiter.fail(k)
-        return _login_page(request, 401, username, "Invalid username or password.")
+        return _login_page(request, 401, username, "Invalid email or password.")
 
-    user = repo.get_user_by_username(db, username)
     if user is None or user.disabled:
         st.hasher.dummy_verify(password)
         return fail()
@@ -224,10 +274,25 @@ def login_submit(
         from .extra import begin_two_factor
 
         return begin_two_factor(request, db, user)
-    audit(db, user, "login")
     resp = redirect(request, "/")
-    start_session(request, db, user, resp)
+    start_session(request, db, user, resp, "login")
     return resp
+
+
+@router.post("/org/switch", dependencies=protected)
+def org_switch(
+    request: Request,
+    org_id: int = Form(0),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+):
+    """Look at another organisation the person belongs to."""
+    row = repo.get_session(db, hash_token(request.cookies.get(SESSION_COOKIE, "")))
+    if row is None or org_id not in [i for i, _ in request.state.orgs]:
+        raise AppError(404, "Not found", "That organisation does not exist.")
+    row.org_id = org_id
+    db.commit()
+    return redirect(request, "/")
 
 
 # ---------------------------------------------------------------- account
@@ -275,24 +340,37 @@ def account(request: Request, db: Session = Depends(get_db), user: User = Depend
 def account_profile(
     request: Request,
     email: str = Form(""),
+    first_name: str | None = Form(None),
+    last_name: str | None = Form(None),
+    currency: str | None = Form(None),
     db: Session = Depends(get_db),
     user: User = Depends(require_user),
 ):
+    email = email.strip()
+    first = user.first_name if first_name is None else first_name.strip()
+    last = user.last_name if last_name is None else last_name.strip()
+    code = user.currency if currency is None else currency.strip().upper()
+    same_email = email.lower() == (user.email or "").lower()
     # With single sign-on enabled the email is how a person is matched to their account,
     # so only an administrator may change it.
-    if request.app.state.oidc is not None:
+    if request.app.state.oidc is not None and not same_email:
         raise AppError(
             403, "Not allowed", "Email addresses are managed by an administrator when single sign-on is enabled."
         )
-    email = email.strip()
     errs = validate_account("valid_name", email, "", "", False)
     errs = {k: v for k, v in errs.items() if k == "email"}
-    if not errs and email and repo.email_in_use(db, email, user.id):
+    if same_email:
+        errs = {}  # an address the account already has stays, even from a provider no longer accepted
+    if not errs and repo.email_in_use(db, email, user.id):
         errs["email"] = "Another account already uses this email address."
+    errs.update(name_errors(first, last, False))
+    if code and not CURRENCY_RE.fullmatch(code):
+        errs["currency"] = "Use a 3 letter currency code such as USD."
     if errs:
         return _account_page(request, db, user, 422, profile_errors=errs, email_value=email)
+    user.first_name, user.last_name, user.currency = first, last, code
     user.email = email
-    audit(db, user, "account.email")
+    audit(db, user, "account.profile" if same_email else "account.email")
     db.commit()
     return redirect(request, "/account?ok=profile")
 
@@ -359,184 +437,41 @@ def logout(request: Request, db: Session = Depends(get_db), _u: User | None = De
 # -------------------------------------------------------------- dashboard
 
 
-HOME_LAYOUTS = ("cards", "briefing", "heatmap", "radar")
-HOME_COOKIE = "expirivo_home"
-
-
-def _heatmap(db: Session, t: date) -> dict:
-    """A year ahead as a grid of days (weeks as columns, Monday first), shaded by how many items expire."""
-    start = t - timedelta(days=t.weekday())
-    end = start + timedelta(days=53 * 7 - 1)
-    by_day: dict[date, list] = {}
-    for v in view_items(repo.items_between(db, start, end), t):
-        by_day.setdefault(v.item.expiry_date, []).append(v)
-    cells, months = [], []
-    last_month = None
-    for w in range(53):
-        for dow in range(7):
-            d = start + timedelta(days=w * 7 + dow)
-            vs = by_day.get(d, [])
-            n = len(vs)
-            level = 0 if n == 0 else 1 if n == 1 else 2 if n == 2 else 3 if n <= 4 else 4
-            cells.append(
-                {
-                    "x": w * 16,
-                    "y": dow * 16,
-                    "iso": d.isoformat(),
-                    "ym": d.strftime("%Y-%m"),
-                    "level": level,
-                    "today": d == t,
-                    "past": d < t,
-                    "title": f"{d:%a %d %b %Y}: " + (", ".join(v.item.name for v in vs[:4]) if vs else "nothing due"),
-                    "worst": vs[0].status.value if vs else "",
-                }
-            )
-        first = start + timedelta(days=w * 7)
-        if first.month != last_month and (w == 0 or first.day <= 7):
-            months.append({"x": w * 16, "label": first.strftime("%b")})
-        last_month = first.month
-    return {"cells": cells, "months": months, "width": 53 * 16, "total": sum(len(v) for v in by_day.values())}
-
-
-def _radar(db: Session, t: date) -> dict:
-    """Items as dots on rings: the nearer to the centre, the sooner they expire."""
-    cx = cy = 280
-    views = view_items(repo.items_between(db, t - timedelta(days=45), t + timedelta(days=365))[:90], t)
-    n = max(len(views), 1)
-    dots = []
-    for i, v in enumerate(views):
-        r = 34 + min(-v.days, 45) / 45 * 22 if v.days < 0 else 70 + 190 * math.sqrt(min(v.days, 365) / 365)
-        ang = math.radians(-90 + i * 360 / n + (i % 3) * 4)
-        dots.append(
-            {
-                "x": round(cx + r * math.cos(ang), 1),
-                "y": round(cy + r * math.sin(ang), 1),
-                "status": v.status.value,
-                "id": v.item.id,
-                "name": v.item.name,
-                "when": v.days_text,
-            }
-        )
-    rings = [
-        {"r": round(70 + 190 * math.sqrt(d / 365), 1), "label": label}
-        for d, label in ((7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"))
-    ]
-    return {"dots": dots, "rings": rings, "cx": cx, "cy": cy, "count": len(dots)}
-
-
-def _strip(db: Session, t: date) -> list[dict]:
-    """The next 14 days, one cell per day with how many items expire."""
-    by_day: dict[date, list] = {}
-    for v in view_items(repo.items_between(db, t, t + timedelta(days=13)), t):
-        by_day.setdefault(v.item.expiry_date, []).append(v)
-    out = []
-    for i in range(14):
-        d = t + timedelta(days=i)
-        vs = by_day.get(d, [])
-        out.append(
-            {
-                "iso": d.isoformat(),
-                "dow": d.strftime("%a"),
-                "num": d.day,
-                "today": i == 0,
-                "count": len(vs),
-                "status": vs[0].status.value if vs else "",
-                "names": ", ".join(v.item.name for v in vs[:3]),
-            }
-        )
-    return out
-
-
-def _owners_load(db: Session, t: date) -> list[dict]:
-    """Who owns how many items, with the most urgent status among them."""
-    count: Counter[str] = Counter()
-    worst: dict[str, int] = {}
-    for item in repo.all_items(db):
-        key = item.owner.strip() or "Unassigned"
-        count[key] += 1
-        days = (item.expiry_date - t).days
-        worst[key] = min(worst.get(key, days), days)
-    rows = []
-    for owner, n in count.most_common(6):
-        rows.append({"owner": owner, "count": n, "status": status_for_days(worst[owner]).value, "days": worst[owner]})
-    return rows
-
-
 @router.get("/")
-def dashboard(request: Request, db: Session = Depends(get_db), user: User = Depends(require_user)):
+def dashboard(
+    request: Request, env: str = "", db: Session = Depends(get_db), user: User = Depends(require_user)
+) -> Response:
+    """Home answers one question: what needs doing, soonest first."""
     t = today(request)
-    counts = repo.status_counts(db, t)
-    total = sum(counts.values())
-    nxt, _ = repo.list_items(db, ListFilter(sort="expiry", page=1, page_size=10, today=t))
-    tiles = [{"status": s, "count": counts[s]} for s in STATUSES]
+    env = env if env in c.ENVIRONMENTS else ""
+    active = view_items(repo.all_items(db), t)
+    envs = [e for e in c.ENVIRONMENTS if any(v.item.attrs.get("environment") == e for v in active)]
+    if env:
+        active = [v for v in active if v.item.attrs.get("environment") == env]
+    active.sort(key=lambda v: (v.item.expiry_date, v.item.name.lower()))
+    counts = Counter(v.status for v in active)
+    expired, due7, due30 = (counts[s] for s in STATUSES[:3])
     hour = request.app.state.clock().astimezone(request.app.state.cfg.zone).hour
     greeting = "Good morning" if hour < 12 else "Good afternoon" if hour < 18 else "Good evening"
-    urgent = counts[STATUSES[0]] + counts[STATUSES[1]]
     summary = repo.expiry_summary(db, t)
-    peak = max([n for _, n in summary["months"]] + [1])
-    by_month = [
-        {
-            "label": d.strftime("%b"),
-            "year": d.strftime("%Y") if d.month == 1 or i == 0 else "",
-            "ym": d.strftime("%Y-%m"),
-            "count": n,
-            "h": max(round(n * 100 / peak, 1), 8.0) if n else 0.0,
-            "w": round(n * 100 / peak, 1),
-        }
-        for i, (d, n) in enumerate(summary["months"])
-    ]
-    top = max([n for _, n in summary["types"]] + [1])
-    by_type = [
-        {"label": c.type_label(k), "count": n, "w": round(n * 100 / top, 1), "type": k} for k, n in summary["types"]
-    ]
-    views = view_items(nxt, t)
-    attention = [v for v in views if v.status in (STATUSES[0], STATUSES[1])][:2]
-    recent_alerts = repo.alert_page(db, "", 1, 5)[0] if user.is_admin else []
-    healthy = counts[STATUSES[3]]
-    home = request.cookies.get(HOME_COOKIE, "cards")
-    home = home if home in HOME_LAYOUTS else "cards"
-    extra: dict = {}
-    if home == "cards":
-        extra["strip"] = _strip(db, t)
-        extra["owners_load"] = _owners_load(db, t)
-    elif home == "briefing":
-        groups: dict[str, list] = {"now": [], "month": [], "later": []}
-        for v in view_items(repo.list_items(db, ListFilter(sort="expiry", page_size=60, today=t))[0], t):
-            groups["now" if v.days <= 7 else "month" if v.days <= 30 else "later"].append(v)
-        extra["groups"] = groups
-    elif home == "heatmap":
-        extra["heat"] = _heatmap(db, t)
-    else:
-        extra["radar"] = _radar(db, t)
     return render(
         request,
-        {
-            "cards": "dashboard.html",
-            "briefing": "dashboard_briefing.html",
-            "heatmap": "dashboard_heatmap.html",
-            "radar": "dashboard_radar.html",
-        }[home],
-        "Dashboard",
+        "dashboard.html",
+        "Home",
         "dashboard",
-        home=home,
-        **extra,
-        attention=attention,
-        recent_alerts=recent_alerts,
-        health_pct=round(healthy * 100 / total) if total else 0,
-        tiles=tiles,
-        total=total,
-        next_items=views,
         greeting=greeting,
-        urgent=urgent,
-        expired_count=counts[STATUSES[0]],
-        due7_count=counts[STATUSES[1]],
-        due30_count=counts[STATUSES[2]],
-        bar=segments(counts, total),
-        by_month=by_month,
-        by_type=by_type,
-        earlier=summary["earlier"],
-        later=summary["later"],
-        spend_year=summary["spend_year"],
+        env=env,
+        envs=envs,
+        total=len(active),
+        tracked=repo.status_counts(db, t),
+        urgent=expired + due7,
+        expired_count=expired,
+        due7_count=due7,
+        due30_count=due30,
+        healthy_count=counts[STATUSES[3]],
+        attention=[v for v in active if v.status in STATUSES[:3]][:10],
+        up_next=next((v for v in active if v.days >= 0), None),
+        spend_year=[] if env else summary["spend_year"],
         spend_90=summary["spend_90"],
     )
 
@@ -593,7 +528,7 @@ def parse_filter(request: Request, t: date, user: User | None = None) -> ListFil
     f.status = next((s for s in STATUSES if s.value == q.get("status")), None)
     f.archived = q.get("archived") == "1"
     if q.get("mine") == "1" and user is not None:
-        f.mine_names = [n for n in (user.username.lower(), user.email.lower()) if n]
+        f.mine_names = [n for n in (user.username.lower(), user.email.lower(), user.display_name.lower()) if n]
     if f.sort not in repo.SORTS:
         f.sort = "expiry"
     try:
@@ -619,6 +554,12 @@ def _lanes(views: list) -> list[dict]:
         key = "overdue" if v.days < 0 else "week" if v.days <= 7 else "month" if v.days <= 30 else "later"
         buckets[key].append(v)
     return [{"key": k, "label": label, "hint": hint, "views": buckets[k]} for k, label, hint in LANES]
+
+
+def _drop_unused_currency(form: ItemForm, user: User) -> None:
+    """The form offers the person's default currency; without a cost there is nothing to keep it for."""
+    if not form.cost.strip() and form.currency.strip().upper() == user.currency:
+        form.currency = ""
 
 
 def _fill_owner_email(db: Session, form: ItemForm) -> None:
@@ -687,19 +628,20 @@ def item_list(request: Request, db: Session = Depends(get_db), user: User = Depe
     return render(request, "items.html", "Items", "items", **ctx)
 
 
-def _form_ctx(db: Session) -> dict:
-    """Suggestions for the item form: existing tags, and owner names (people first, then owners already in use)."""
+def _form_ctx(db: Session, user: User) -> dict:
+    """Suggestions for the item form: existing tags, and owner names (you, other people, then owners in use)."""
     owners, tags = repo.facets(db)
     users = [u for u in repo.list_users(db) if not u.disabled]
-    options = sorted({*(u.username for u in users), *owners}, key=str.lower)
-    people = [{"name": u.username, "email": u.email} for u in users if u.email]
+    others = sorted({*(u.display_name for u in users if u.id != user.id), *owners}, key=str.lower)
+    people = [{"name": u.display_name, "username": u.username, "email": u.email} for u in users if u.email]
     return {
         "all_tags": tags,
-        "owner_options": options,
+        "owner_self": user.display_name,
+        "owner_options": [o for o in others if o != user.display_name],
         "owner_people": people,
         "type_fields": c.TYPE_FIELDS,
+        "common_fields": c.COMMON_FIELDS,
         "name_hints": c.NAME_HINTS,
-        "cost_types": c.COST_TYPES,
     }
 
 
@@ -719,7 +661,8 @@ def item_new(request: Request, db: Session = Depends(get_db), user: User = Depen
     if src.isdigit() and (original := repo.get_item(db, int(src))) is not None:
         form = ItemForm.from_item(original)  # a duplicate: same fields, saved as a new item
         form.id, form.editing, form.name = 0, False, f"{original.name} (copy)"[:200]
-    ctx = _form_ctx(db)
+    form.currency = form.currency or user.currency
+    ctx = _form_ctx(db, user)
     if is_htmx(request):
         return fragment(request, "_item_form_modal.html", form=form, **ctx)
     return render(request, "item_form.html", "New item", "items", form=form, **ctx)
@@ -733,9 +676,10 @@ def item_create(
     user: User = Depends(require_editor),
 ):
     _fill_owner_email(db, form)
+    _drop_unused_currency(form, user)
     data = form.validate()
     if data is None:
-        return _form_response(request, form, "New item", 422, _form_ctx(db))
+        return _form_response(request, form, "New item", 422, _form_ctx(db, user))
     item = repo.create_item(db, data, c.SOURCE_UI)
     audit(db, user, "item.create", item.name)
     db.commit()
@@ -767,7 +711,7 @@ def item_detail(item_id: int, request: Request, db: Session = Depends(get_db), u
         v=v,
         details=[
             (spec["label"], item.attrs[spec["key"]])
-            for spec in c.TYPE_FIELDS.get(item.type, [])
+            for spec in [*c.TYPE_FIELDS.get(item.type, []), *c.COMMON_FIELDS]
             if (item.attrs or {}).get(spec["key"])
         ],
         thresholds=thresholds,
@@ -784,7 +728,8 @@ def item_edit(item_id: int, request: Request, db: Session = Depends(get_db), use
     item = _load_item(db, item_id)
     _require_ui_item(item, "edited")
     form = ItemForm.from_item(item)
-    ctx = _form_ctx(db)
+    form.currency = form.currency or user.currency
+    ctx = _form_ctx(db, user)
     if is_htmx(request):
         return fragment(request, "_item_form_modal.html", form=form, **ctx)
     return render(request, "item_form.html", f"Edit {item.name}", "items", form=form, **ctx)
@@ -802,9 +747,10 @@ def item_update(
     _require_ui_item(item, "edited")
     form.id, form.editing = item.id, True
     _fill_owner_email(db, form)
+    _drop_unused_currency(form, user)
     data = form.validate()
     if data is None:
-        return _form_response(request, form, f"Edit {item.name}", 422, _form_ctx(db))
+        return _form_response(request, form, f"Edit {item.name}", 422, _form_ctx(db, user))
     repo.update_item(db, item, data)
     audit(db, user, "item.update", item.name)
     db.commit()
@@ -1165,17 +1111,25 @@ def user_create(
     role: str = Form(""),
     password: str = Form(""),
     confirm: str = Form(""),
+    first_name: str = Form(""),
+    last_name: str = Form(""),
     db: Session = Depends(get_db),
     user: User = Depends(require_admin),
 ):
-    form = AccountForm(username=username.strip(), email=email.strip())
+    email = email.strip()
+    form = AccountForm(username=username.strip() or _free_username(db, email), email=email)
+    form.first_name, form.last_name = first_name.strip(), last_name.strip()
     form.errors = validate_account(form.username, form.email, password, confirm, True)
+    form.errors.update(name_errors(form.first_name, form.last_name, True))
     if role not in c.ROLES:
         form.errors["role"] = "Choose a role."
+    if "email" not in form.errors and repo.email_in_use(db, form.email, 0):
+        form.errors["email"] = "Another account already uses this email address."
     if form.errors:
         return _users_page(request, db, 422, form)
     try:
-        repo.create_user(db, form.username, form.email, request.app.state.hasher.hash(password), role)
+        new = repo.create_user(db, form.username, form.email, request.app.state.hasher.hash(password), role)
+        new.first_name, new.last_name = form.first_name, form.last_name
         audit(db, user, "user.create", form.username, role)
         db.commit()
     except ConflictError:
@@ -1186,10 +1140,16 @@ def user_create(
 
 
 def _target_user(db: Session, user_id: int) -> User:
-    u = repo.get_user(db, user_id)
+    u = repo.get_member(db, user_id)
     if u is None:
         raise AppError(404, "User not found", "That user does not exist.")
     return u
+
+
+def require_own_account(db: Session, u: User) -> None:
+    """An administrator must not take over or lock an account that another organisation also relies on."""
+    if repo.is_shared_account(db, u.id):
+        raise AppError(403, "Not allowed", "This person also belongs to another organisation.")
 
 
 def _last_admin(db: Session, u: User) -> bool:
@@ -1209,7 +1169,7 @@ def user_role(
         raise AppError(400, "Bad request", "Unknown role.")
     if role != u.role and u.role == c.ROLE_ADMIN and _last_admin(db, u):
         return _users_page(request, db, 409, row_error="At least one active administrator is required.")
-    u.role = role
+    repo.set_role(db, u, role)
     audit(db, user, "user.role", u.username, role)
     db.commit()
     return redirect(request, "/settings/users?ok=userupd")
@@ -1224,6 +1184,7 @@ def user_status(
     user: User = Depends(require_admin),
 ):
     u = _target_user(db, user_id)
+    require_own_account(db, u)
     disable = disabled == "1"
     if disable and _last_admin(db, u):
         return _users_page(request, db, 409, row_error="At least one active administrator is required.")
@@ -1243,6 +1204,7 @@ def user_password(
     user: User = Depends(require_admin),
 ):
     u = _target_user(db, user_id)
+    require_own_account(db, u)
     errs = validate_account(u.username, "", password, confirm, True)
     if "password" in errs or "confirm" in errs:
         return _users_page(
@@ -1319,13 +1281,14 @@ class TargetForm:
 
 
 def refresh_async(request: Request, source: str) -> None:
+    org_id = request.state.org_id
     sched = request.app.state.scheduler
     if sched is None:
         return
 
     def run() -> None:
         try:
-            sched.refresh_by_name(source)
+            sched.refresh_by_name(source, org_id)
         except Exception as e:  # noqa: BLE001 - the scheduler also records failures on each target
             log.warning("background refresh failed source=%s err=%s", source, e)
 
@@ -1337,7 +1300,7 @@ def _targets_page(request: Request, db: Session, k: TargetKind, status: int = 20
         request,
         "probes.html",
         k.title,
-        "settings",
+        "sources",
         status=status,
         k=k,
         targets=repo.list_targets(db, k.kind),
@@ -1397,6 +1360,25 @@ def _register_target_routes(k: TargetKind) -> None:
 
 for _k in (TLS_KIND, RDAP_KIND):
     _register_target_routes(_k)
+
+
+@router.get("/sources")
+def sources_page(request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)) -> Response:
+    """Every way expiry dates can arrive without being typed."""
+    cfg = request.app.state.cfg
+    # Entra and the inventory file are configured on the server, so only its own organisation has them.
+    own = request.state.org_id == repo.default_org_id(db)
+    return render(
+        request,
+        "sources.html",
+        "Sources",
+        "sources",
+        hosts=repo.count_targets(db, c.TARGET_TLS),
+        domains=repo.count_targets(db, c.TARGET_RDAP),
+        tokens=len(repo.list_api_tokens(db)),
+        entra=own and bool(cfg.entra_tenant_id and cfg.entra_client_id),
+        inventory=own and bool(cfg.inventory_file),
+    )
 
 
 # ----------------------------------------------------------------- tokens

@@ -11,7 +11,7 @@ from expirivo.secretbox import Box
 from expirivo.security import PasswordHasher
 from expirivo.web.app import create_app
 
-PASSWORD = "correct horse battery"
+PASSWORD = "Correct horse battery 1!"
 CSRF_COOKIE = "__Host-expirivo_csrf"
 SESSION_COOKIE = "__Host-expirivo_session"
 
@@ -28,7 +28,13 @@ class Fixed:
 
 class Browser:
     def __init__(
-        self, factory, *, allow_private: bool = False, scheduler=None, cfg: Config | None = None, clock=None
+        self,
+        factory,
+        *,
+        allow_private: bool = False,
+        scheduler=None,
+        cfg: Config | None = None,
+        clock=None,
     ) -> None:
         self.factory = factory
         self.cfg = cfg or Config(database_url="x", allow_private_targets=allow_private, base_url="")
@@ -69,8 +75,12 @@ class Browser:
         return self.c.post(path, data={**(data or {}), "csrf_token": self.csrf})
 
     def setup_and_login(self, username: str = "admin", email: str = "") -> None:
+        email = email or f"{username}@gmail.com"
         self.get("/setup")
-        r = self.post("/setup", {"username": username, "email": email, "password": PASSWORD, "confirm": PASSWORD})
+        r = self.post(
+            "/setup",
+            {"first_name": "Test", "username": username, "email": email, "password": PASSWORD, "confirm": PASSWORD},
+        )
         assert r.status_code == 303, r.text
         r = self.post("/login", {"username": username, "password": PASSWORD})
         assert r.status_code == 303, r.text

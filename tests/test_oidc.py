@@ -69,7 +69,7 @@ class MockIdp:
             "nonce": q["nonce"],
             "iat": now,
             "exp": now + 3600,
-            "email": "alice@example.com",
+            "email": "alice@gmail.com",
             "email_verified": True,
             "preferred_username": "alice",
         }
@@ -104,7 +104,16 @@ def oidc_browser(factory, idp, auto_create=False) -> Browser:
 
 def first_user(b: Browser) -> None:
     b.get("/setup")
-    b.post("/setup", {"username": "admin", "email": "Alice@Example.com", "password": PASSWORD, "confirm": PASSWORD})
+    b.post(
+        "/setup",
+        {
+            "first_name": "Ada",
+            "username": "admin",
+            "email": "Alice@Gmail.com",
+            "password": PASSWORD,
+            "confirm": PASSWORD,
+        },
+    )
 
 
 def begin(b: Browser) -> tuple[str, str]:
@@ -124,11 +133,11 @@ def test_links_by_verified_email_then_by_identity(factory, idp):
     url, state = begin(b)
     r = b.get(f"/auth/oidc/callback?code={idp.issue(url)}&state={state}")
     assert r.status_code == 303 and b.signed_in
-    assert "<strong>admin</strong>" in b.get("/").text
+    assert "<strong>Ada</strong>" in b.get("/").text
     # a returning identity uses the stored link even if the email changed
     b2 = b.new_browser()
     url, state = begin(b2)
-    code = idp.issue(url, email="other@example.com", email_verified=False)
+    code = idp.issue(url, email="other@gmail.com", email_verified=False)
     assert b2.get(f"/auth/oidc/callback?code={code}&state={state}").status_code == 303 and b2.signed_in
 
 
@@ -139,7 +148,7 @@ def test_refuses_unverified_email_and_unknown_users(factory, idp):
     r = b.get(f"/auth/oidc/callback?code={idp.issue(url, email_verified=False)}&state={state}")
     assert r.status_code == 403 and not b.signed_in and "No Expirivo account is linked" in r.text
     url, state = begin(b)
-    r = b.get(f"/auth/oidc/callback?code={idp.issue(url, email='stranger@example.com', sub='sub-9')}&state={state}")
+    r = b.get(f"/auth/oidc/callback?code={idp.issue(url, email='stranger@gmail.com', sub='sub-9')}&state={state}")
     assert r.status_code == 403 and not b.signed_in
 
 
@@ -147,7 +156,7 @@ def test_auto_create_and_passwordless(factory, idp):
     b = oidc_browser(factory, idp, auto_create=True)
     first_user(b)
     url, state = begin(b)
-    code = idp.issue(url, email="new.person@example.com", sub="sub-new", preferred_username="admin")
+    code = idp.issue(url, email="new.person@gmail.com", sub="sub-new", preferred_username="admin")
     assert b.get(f"/auth/oidc/callback?code={code}&state={state}").status_code == 303 and b.signed_in
     with factory() as db:
         u = repo.get_user_by_identity(db, idp.url, "sub-new")
@@ -192,11 +201,11 @@ def test_provider_error_disabled_user_and_unconfigured(factory, idp):
     _, state = begin(b)
     assert b.get(f"/auth/oidc/callback?error=access_denied&state={state}").status_code == 401
     with factory() as db:
-        carol = repo.create_user(db, "carol", "carol@example.com", "", c.ROLE_USER)
+        carol = repo.create_user(db, "carol", "carol@gmail.com", "", c.ROLE_USER)
         repo.set_user_disabled(db, carol, True)
         db.commit()
     url, state = begin(b)
-    code = idp.issue(url, email="carol@example.com", sub="carol-sub")
+    code = idp.issue(url, email="carol@gmail.com", sub="carol-sub")
     assert b.get(f"/auth/oidc/callback?code={code}&state={state}").status_code == 403 and not b.signed_in
     plain = Browser(factory)
     first_user(plain)

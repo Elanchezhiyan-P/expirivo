@@ -1,13 +1,16 @@
+import threading
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from expirivo import repo
+from expirivo import notify, repo
+from expirivo.db import RunLockedError, make_engine, make_session_factory, run_lock
 from expirivo.repo import ItemData
 from expirivo.scheduler import Scheduler, Summary
 from expirivo.secretbox import Box
 from expirivo.sources import SourceResult
 
+from .conftest import USING_POSTGRES
 from .helpers import LocalServer
 
 BOX = Box(bytes(32))
@@ -211,3 +214,44 @@ def test_message_text(fx):
         assert "expires in 5 day(s)" in m.subject and "https://x.example/items/" in m.body
         m = build_message(item, Result(Status.EXPIRED, -3, 0), "")
         assert "expired 3 day(s) ago" in m.subject and m.expired and m.link == ""
+
+
+def test_run_lock_excludes_a_second_runner(fx, engine):
+    f = fx("2026-06-20")
+    with run_lock(engine):
+        with pytest.raises(RunLockedError):
+            f.run()
+        f.sched._tick()  # a busy tick is skipped, not an error
+    assert f.hits == 0
+    assert f.run().sent == 1  # released afterwards
+
+
+@pytest.mark.skipif(not USING_POSTGRES, reason="cross-process locking needs PostgreSQL")
+def test_overlapping_schedulers_send_one_alert(fx, db_url, monkeypatch):
+    f = fx("2026-06-20")
+    sending, release, sent = threading.Event(), threading.Event(), []
+
+    class Blocking:
+        def send(self, msg):
+            sent.append(msg.item_id)
+            sending.set()
+            assert release.wait(timeout=10)
+
+    monkeypatch.setattr(notify, "build", lambda *args, **kwargs: Blocking())
+    url, schema = db_url
+    other_engine = make_engine(url, schema=schema)  # its own pool, like a second process
+    other = Scheduler(make_session_factory(other_engine), BOX, clock=f.clock, allow_private=True)
+    first = threading.Thread(target=f.run)
+    first.start()
+    try:
+        assert sending.wait(timeout=10)
+        with pytest.raises(RunLockedError):
+            other.run_once()
+    finally:
+        release.set()
+        first.join(timeout=10)
+    try:
+        assert other.run_once().sent == 0
+    finally:
+        other_engine.dispose()
+    assert sent == [f.item_id]

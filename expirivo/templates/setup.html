@@ -5,32 +5,52 @@
   {% include "_auth_brand.html" %}
   <section class="auth-main" aria-labelledby="auth-title">
     <div class="auth-card">
-  <h1 id="auth-title">Welcome to Expirivo</h1>
-  <p class="auth-sub">Create the administrator account to get started. This screen is only available until the first account exists.</p>
-  <form method="post" action="/setup" novalidate>
+  <h1 id="auth-title">Set up Expirivo</h1>
+  <p class="auth-sub">Create the first account. This screen closes once it exists.</p>
+  <form method="post" action="/setup" data-gate novalidate>
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
-    <div class="field{% if form.errors.get('username') %} has-error{% endif %}">
-      <label for="u">Username</label>
-      <input id="u" name="username" value="{{ form.username }}" required autocomplete="username" aria-describedby="e-u">
-      <div id="e-u">{{ m.field_error(form.errors.get('username')) }}</div>
+    {% if form.errors.get('form') %}<div class="alert alert-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>{{ form.errors.get('form') }}</div>{% endif %}
+    <div class="name-row">
+      <div class="field float{% if form.errors.get('first_name') %} has-error{% endif %}">
+        <div class="float-box">
+          <input id="fn" name="first_name" placeholder=" " value="{{ form.first_name }}" required maxlength="64" autocomplete="given-name" aria-describedby="e-fn">
+          <label for="fn">First name</label>
+        </div>
+        <div id="e-fn">{{ m.field_error(form.errors.get('first_name')) }}</div>
+      </div>
+      <div class="field float{% if form.errors.get('last_name') %} has-error{% endif %}">
+        <div class="float-box">
+          <input id="ln" name="last_name" placeholder=" " value="{{ form.last_name }}" maxlength="64" autocomplete="family-name" aria-describedby="e-ln">
+          <label for="ln">Last name (optional)</label>
+        </div>
+        <div id="e-ln">{{ m.field_error(form.errors.get('last_name')) }}</div>
+      </div>
     </div>
-    <div class="field{% if form.errors.get('email') %} has-error{% endif %}">
-      <label for="em">Email (optional)</label>
-      <input id="em" name="email" type="email" value="{{ form.email }}" autocomplete="email" aria-describedby="e-em">
+    <div class="field float{% if form.errors.get('email') %} has-error{% endif %}">
+      <div class="float-box">
+        <input id="em" name="email" type="email" placeholder=" " value="{{ form.email }}" required autocomplete="email" aria-describedby="h-em e-em" data-email-status="#h-em" data-blocked="{{ disposable_domains }}">
+        <label for="em">Email</label>
+      </div>
+      <p id="h-em" class="hint" aria-live="polite">Your work or personal address.</p>
       <div id="e-em">{{ m.field_error(form.errors.get('email')) }}</div>
     </div>
-    <div class="field{% if form.errors.get('password') %} has-error{% endif %}">
-      <label for="pw">Password</label>
-      <input id="pw" name="password" type="password" required autocomplete="new-password" aria-describedby="h-pw e-pw">
-      <p id="h-pw" class="hint">At least 12 characters.</p>
+    <div class="field float{% if form.errors.get('password') %} has-error{% endif %}">
+      <div class="float-box">
+        <input id="pw" name="password" type="password" placeholder=" " required autocomplete="new-password" aria-describedby="h-pw e-pw" data-pw-rules="#h-pw">
+        <label for="pw">Password</label>
+      </div>
+      {{ m.pw_rules("h-pw") }}
       <div id="e-pw">{{ m.field_error(form.errors.get('password')) }}</div>
     </div>
-    <div class="field{% if form.errors.get('confirm') %} has-error{% endif %}">
-      <label for="pc">Confirm password</label>
-      <input id="pc" name="confirm" type="password" required autocomplete="new-password" aria-describedby="e-pc">
+    <div class="field float{% if form.errors.get('confirm') %} has-error{% endif %}">
+      <div class="float-box">
+        <input id="pc" name="confirm" type="password" placeholder=" " required autocomplete="new-password" aria-describedby="h-pc e-pc" data-pw-match="#pw" data-pw-status="#h-pc">
+        <label for="pc">Confirm password</label>
+      </div>
+      <p id="h-pc" class="hint" aria-live="polite"></p>
       <div id="e-pc">{{ m.field_error(form.errors.get('confirm')) }}</div>
     </div>
-    <button type="submit" class="btn btn-primary btn-lg">Create administrator</button>
+    <button type="submit" class="btn btn-primary btn-lg">Create account</button>
   </form>
     </div>
   </section>

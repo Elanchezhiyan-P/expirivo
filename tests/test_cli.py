@@ -3,6 +3,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from expirivo import cli, repo, secretbox
+from expirivo import constants as c
+from expirivo.db import run_lock
 from expirivo.repo import ItemData
 
 
@@ -37,6 +39,14 @@ def test_check_exit_codes(env, factory, capsys):
     assert cli.main(["check"]) == 1
     out = capsys.readouterr().out
     assert "expired=1" in out and "no enabled notification channel" in out
+
+
+def test_check_gives_up_while_another_run_holds_the_lock(env, engine, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "CHECK_LOCK_WAIT", 0.0)
+    with run_lock(engine):
+        assert cli.main(["check"]) == 2
+    assert "another evaluation is running" in capsys.readouterr().err
+    assert cli.main(["check"]) == 0
 
 
 def test_check_needs_key_and_database(env, monkeypatch, capsys):
@@ -101,3 +111,20 @@ def test_serve_build_without_key_on_first_run_only(env, monkeypatch, factory, tm
         db.commit()
     with pytest.raises(secretbox.SecretError, match="already has users"):
         runtime.build(cfg, allow_pending_key=True)
+
+
+def test_rotate_key_covers_two_factor_and_calendar_link(env, factory, monkeypatch):
+    old_box = secretbox.Box(secretbox.decode_key(env))
+    with factory() as db:
+        user = repo.create_first_admin(db, "admin", "", "hash")
+        repo.set_totp(db, user, old_box.seal("totp-secret"), True)
+        repo.set_setting(db, c.SETTING_FEED_TOKEN, old_box.seal("feed-token"))
+        db.commit()
+    new_key = secretbox.generate_key()
+    monkeypatch.setenv("EXPIRIVO_MASTER_KEY", new_key)
+    monkeypatch.setenv("EXPIRIVO_MASTER_KEY_OLD", env)
+    assert cli.main(["rotate-key"]) == 0
+    new_box = secretbox.Box(secretbox.decode_key(new_key))
+    with factory() as db:
+        assert new_box.open(repo.get_user_by_username(db, "admin").totp_secret_enc) == "totp-secret"
+        assert new_box.open(repo.get_setting(db, c.SETTING_FEED_TOKEN)) == "feed-token"

@@ -21,7 +21,7 @@ A source that fails (file invalid, endpoint down, Graph outage) leaves its exist
 items:
   - id: payments-cert            # stable key, required, unique
     name: Payments API certificate
-    type: certificate            # certificate, domain, api_key, client_secret, license, subscription, contract, other
+    type: certificate            # certificate, domain, api_key, client_secret, ssh_key, license, subscription, contract, other
     owner: alice
     tags: [prod, payments]
     expires: 2027-03-01          # YYYY-MM-DD

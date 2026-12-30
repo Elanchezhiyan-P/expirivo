@@ -6,14 +6,15 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from . import constants as c
-from . import notify, repo
+from . import notify, repo, tenancy
+from .db import RunLockedError, run_lock
 from .engine import Result, Status, effective_thresholds, evaluate
 from .models import Item
 from .secretbox import Box
@@ -137,56 +138,102 @@ class Scheduler:
         self.allow_private, self.base_url = allow_private, base_url
         self.sources = sources or []
         self.interval, self.force_sources = interval, force_sources
-        self._last_run: dict[str, float] = {}
+        self._last_run: dict[tuple[str, int], float] = {}
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._source_lock = threading.Lock()
         self.last_run_at: datetime | None = None
         self.last_summary: Summary | None = None
+        self.org_summaries: dict[int, Summary] = {}  # what each organisation may see of the last run
+
+    def _session(self, org_id: int) -> Session:
+        db = self.factory()
+        tenancy.set_scope(db, org_id)
+        return db
+
+    def _organisations(self) -> tuple[list[int], int]:
+        """Every organisation, and the one that owns the server-level sources."""
+        with self.factory() as db:
+            return repo.list_organisation_ids(db), repo.default_org_id(db)
+
+    def _sources_for(self, org_id: int, default: int) -> list[Source]:
+        """TLS and domain targets belong to each organisation; other sources are server configuration."""
+        return [src for src in self.sources if getattr(src, "per_org", False) or org_id == default]
 
     # -- sources ----------------------------------------------------------
 
-    def _due(self, src: Source) -> bool:
+    def _due(self, src: Source, org_id: int) -> bool:
         if src.min_interval is None:
             return True
-        last = self._last_run.get(src.name)
+        last = self._last_run.get((src.name, org_id))
         return last is None or self.clock().timestamp() - last >= src.min_interval
 
-    def refresh_one(self, src: Source) -> None:
-        result = src.discover()
-        with self.factory() as db:
+    def refresh_one(self, src: Source, org_id: int) -> None:
+        per_org = getattr(src, "per_org", False)  # reads its targets from the organisation's own rows
+        result = src.discover(lambda: self._session(org_id)) if per_org else src.discover()
+        with self._session(org_id) as db:
             sr = repo.sync_source(db, src.name, result.items, result.keep)
             db.commit()
-        self._last_run[src.name] = self.clock().timestamp()
-        log.info("source synced source=%s added=%d updated=%d removed=%d", src.name, sr.added, sr.updated, sr.removed)
+        self._last_run[src.name, org_id] = self.clock().timestamp()
+        log.info(
+            "source synced org=%d source=%s added=%d updated=%d removed=%d",
+            org_id,
+            src.name,
+            sr.added,
+            sr.updated,
+            sr.removed,
+        )
 
-    def refresh(self, force: bool = False) -> int:
+    def refresh(self, org_id: int, default: int, force: bool = False) -> int:
         """Run every source that is due; return how many failed. A failed source keeps its old items."""
         errors = 0
         with self._source_lock:
-            for src in self.sources:
-                if not force and not self._due(src):
+            for src in self._sources_for(org_id, default):
+                if not force and not self._due(src, org_id):
                     continue
                 try:
-                    self.refresh_one(src)
+                    self.refresh_one(src, org_id)
                 except Exception as e:  # noqa: BLE001 - one source must not stop the others
                     errors += 1
-                    log.error("source failed source=%s err=%s", src.name, e)
+                    log.error("source failed org=%d source=%s err=%s", org_id, src.name, e)
         return errors
 
-    def refresh_by_name(self, name: str) -> None:
-        for src in self.sources:
+    def refresh_by_name(self, name: str, org_id: int | None = None) -> None:
+        _, default = self._organisations()
+        org_id = default if org_id is None else org_id
+        for src in self._sources_for(org_id, default):
             if src.name == name:
                 with self._source_lock:
-                    self.refresh_one(src)
+                    self.refresh_one(src, org_id)
                 return
         raise LookupError(f"source {name!r} is not configured")
 
     # -- evaluation -------------------------------------------------------
 
-    def run_once(self) -> Summary:
-        s = Summary(source_errors=self.refresh(self.force_sources))
-        with self.factory() as db:
+    def run_once(self, lock_wait: float = 0.0) -> Summary:
+        """Evaluate everything once. Raises RunLockedError if another runner holds the database."""
+        with run_lock(self.factory.kw["bind"], lock_wait):
+            return self._evaluate()
+
+    def _evaluate(self) -> Summary:
+        total = Summary()
+        orgs, default = self._organisations()
+        for org_id in orgs:
+            try:
+                s = self._evaluate_org(org_id, default)
+            except Exception:  # one organisation must not stop the others
+                log.exception("evaluation failed org=%d", org_id)
+                total.failed += 1
+                continue
+            self.org_summaries[org_id] = s
+            for f in fields(Summary):
+                setattr(total, f.name, getattr(total, f.name) + getattr(s, f.name))
+        self.last_run_at, self.last_summary = self.clock(), total
+        return total
+
+    def _evaluate_org(self, org_id: int, default: int) -> Summary:
+        s = Summary(source_errors=self.refresh(org_id, default, self.force_sources))
+        with self._session(org_id) as db:
             items = repo.all_items(db)
             channels = repo.list_channels(db, enabled_only=True)
             defaults = default_thresholds(db)
@@ -234,7 +281,6 @@ class Scheduler:
                 db.commit()  # persist after each item so a crash never loses delivery records
             self._digest(db, items, targets, today, s)
             db.commit()
-        self.last_run_at, self.last_summary = self.clock(), s
         return s
 
     @staticmethod
@@ -304,6 +350,8 @@ class Scheduler:
                 repo.purge_expired_sessions(db)
                 repo.purge_pending_2fa(db, self.clock().timestamp())
                 db.commit()
+        except RunLockedError as e:
+            log.info("evaluation skipped: %s", e)
         except Exception:
             log.exception("evaluation failed")
 

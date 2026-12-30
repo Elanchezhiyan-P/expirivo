@@ -1,12 +1,12 @@
 # Expirivo
 
-Self-hosted expiry tracker for DevOps teams. Track TLS certificates, domains, API keys, client secrets, licences, subscriptions and support contracts, and get alerted before they expire.
+Self-hosted expiry tracker for DevOps teams. Track TLS certificates, domains, API keys, client secrets, SSH keys, licences, subscriptions and support contracts, and get alerted before they expire.
 
 - Python (FastAPI) with PostgreSQL. Server-rendered HTML with HTMX, no Node toolchain, no SPA, no CDN: every asset is vendored and works offline.
 - Sources: web UI, YAML inventory, TLS probe, RDAP domain expiry, Microsoft Entra ID app secrets and certificates, and a JSON API.
 - Stores **metadata only** (name, type, owner, tags, expiry date, notes, renewal link, renewal cost). Never secret values.
 - Alerts reach the right person: Slack and Teams cards with Open and Renew buttons, email with Cc and Bcc, and direct email to an item's owner.
-- A calm "Vault" look by default and a colourful "Sunrise" skin, for desktop, tablet and phone.
+- One clean look, light or dark, for desktop, tablet and phone.
 
 ![Dashboard](docs/screenshots/dashboard.jpg)
 
@@ -14,9 +14,9 @@ Self-hosted expiry tracker for DevOps teams. Track TLS certificates, domains, AP
 |---|---|
 | ![Items](docs/screenshots/items.jpg) | ![Detail](docs/screenshots/item-detail.jpg) |
 
-| Settings | Phone, dark theme |
+| Alerts | Phone, dark theme |
 |---|---|
-| ![Settings](docs/screenshots/settings.jpg) | ![Mobile](docs/screenshots/mobile-dark.jpg) |
+| ![Alerts](docs/screenshots/settings.jpg) | ![Mobile](docs/screenshots/mobile-dark.jpg) |
 
 | Create and edit in a dialog | API tokens |
 |---|---|
@@ -65,6 +65,8 @@ echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
 docker compose up -d            # Expirivo plus PostgreSQL, see docker-compose.yml
 ```
 
+Compose pulls the published image `ghcr.io/elanchezhiyan-p/expirivo` (`linux/amd64` and `linux/arm64`). To upgrade, back up ([docs/backup.md](docs/backup.md)), then run `docker compose pull` and `docker compose up -d`. To build from source instead, replace `image:` with `build: .` in `docker-compose.yml`.
+
 The image runs as a non-root user (65532) with a read-only root filesystem. All state lives in PostgreSQL.
 
 ### Shared hosting (cPanel / Passenger)
@@ -84,6 +86,7 @@ Environment variables, plus an optional YAML file (`--config` or `EXPIRIVO_CONFI
 | `EXPIRIVO_SCHEDULER_INTERVAL` | `15m` | How often items are evaluated (minimum `1m`) |
 | `EXPIRIVO_BASE_URL` | empty | Public URL, used for links inside alerts |
 | `EXPIRIVO_TRUST_PROXY` | `false` | Trust `X-Forwarded-For` and `X-Forwarded-Proto` from your reverse proxy |
+| `EXPIRIVO_DEMO` | `false` | Show "View the demo as a guest" on the sign-in page: read-only, with sample items. Works only while the database has no items of your own |
 | `EXPIRIVO_ALLOW_PRIVATE_TARGETS` | `false` | Let webhooks reach private, loopback and link-local addresses (see SSRF) |
 | `EXPIRIVO_TLS_CERT`, `EXPIRIVO_TLS_KEY` | empty | Terminate TLS 1.3 in-process |
 | `EXPIRIVO_LOG_LEVEL`, `EXPIRIVO_LOG_FORMAT` | `info`, `text` | `json` is available for log shippers |
@@ -91,7 +94,7 @@ Environment variables, plus an optional YAML file (`--config` or `EXPIRIVO_CONFI
 | `EXPIRIVO_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME`, `_AUTO_CREATE` | empty | OpenID Connect login ([docs/oidc.md](docs/oidc.md)); needs `EXPIRIVO_BASE_URL` |
 | `EXPIRIVO_ENTRA_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET` | empty | Entra ID app secret and certificate discovery ([docs/sources.md](docs/sources.md)) |
 
-Commands (`python -m expirivo <command>` or the `expirivo` script): `serve`, `check`, `genkey`, `rotate-key`, `healthcheck`, `version`. Health endpoint: `GET /healthz`.
+Commands (`python -m expirivo <command>` or the `expirivo` script): `serve`, `check`, `genkey`, `rotate-key`, `create-org`, `healthcheck`, `version`. Health endpoint: `GET /healthz`.
 
 ### Check mode for cron and CI
 
@@ -121,12 +124,14 @@ It uses the same database and the same "fire once" records as `serve`, so runnin
 
 ## Using the app
 
-- **Dashboard:** a greeting card with the item that expires next, status tiles, charts of what expires per month and per type, and renewal spend per currency for items that have a cost.
+- **Home:** what needs attention, soonest first, with counts, an environment filter and renewal spend per currency for items that have a cost.
+- **Sources:** TLS and domain checks, Microsoft Entra ID, the JSON API, YAML inventory and CSV import in one place (admins).
 - **Items:** filter, sort and save filters; bulk snooze, set owner or archive; **My items** shows what you own (by username or email); **Archive** holds items that no longer alert, until you restore or permanently delete them (admins). Duplicate, renew (with history) and snooze from an item.
-- **Owners as people:** give an item an owner email (filled in automatically when the owner is a user with an email) and Expirivo also emails the owner directly through your first email channel. Turn this off in Settings > Notifications.
+- **Owners as people:** give an item an owner email (filled in automatically when the owner is a user with an email) and Expirivo also emails the owner directly through your first email channel. Turn this off in Settings > Alerts.
 - **Search and jump:** press `Ctrl K` (`Cmd K` on Mac) to find items and open any page.
-- **Keyboard:** `n` new item, `/` search, `g` then `d` dashboard, `g` then `i` items.
-- **Appearance:** Account > Appearance switches between Vault and Sunrise, and the sidebar can be resized by dragging its edge.
+- **Keyboard:** `n` new item, `/` search, `g` then `d` home, `g` then `i` items.
+- **Organisations:** one installation can keep several apart. `python -m expirivo create-org "Name" --admin USERNAME` adds one; see [docs/security.md](docs/security.md#organisations).
+- **Settings:** click your name at the bottom of the side bar. Appearance follows your device unless you choose light or dark.
 
 ## How alerts work
 

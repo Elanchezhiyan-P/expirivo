@@ -6,6 +6,37 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ### Added
 
+- Organisations: each has its own items, channels, sources, API tokens, calendar link, settings and audit log. Add one with `expirivo create-org "Name" --admin USERNAME`; people who belong to several switch from the menu under their name.
+- PostgreSQL row level security as a second barrier between organisations.
+
+### Changed
+
+- Upgrading moves all existing data into one organisation. It cannot be undone by migrating down: back up first.
+
+## [0.5.0] - 2026-12-30
+
+### Fixed
+
+- Several processes (Passenger workers, or `serve` next to `check`) could send the same alert twice and abort the evaluation. On PostgreSQL an advisory lock now lets one run at a time: `serve` skips a busy tick and `check` waits up to 60 seconds, then exits 2. SQLite is protected within one process only.
+
+### Added
+
+- Release workflow that publishes `linux/amd64` and `linux/arm64` images to `ghcr.io` and creates a GitHub Release for each `v*` tag; CI also tests on PostgreSQL.
+- Floating labels on the sign-in, setup and two-factor fields, and live password length and match checks wherever a new password is chosen.
+- New passwords need a small letter, a capital letter, a number and a symbol, besides 12 characters. Existing passwords keep working.
+- Account email addresses from temporary mailbox services are refused; company and personal addresses are accepted. Accounts that already exist keep working.
+- `rotate-key` also re-encrypts two-factor secrets and the calendar link, not only notification channels.
+- Setting an owner on many items at once no longer fails on PostgreSQL for names longer than 100 characters.
+- Optional read-only guest demo with sample items (`EXPIRIVO_DEMO=true`, off by default).
+- A guided tour on first visit, replayable from the account menu (driver.js 1.14.0, MIT, served from the app itself).
+- Email is required and must be unique for new accounts, and you can sign in with either the username or the email.
+- Forms ask for an email instead of a username (existing usernames still sign in).
+- Sign-up asks for a first and last name, shown in the app (migration 0005). Existing accounts can add theirs on the Account page.
+- Item owners can be picked by real name; cost, currency and owner email are on the main item form; a default currency can be set on the Account page (migration 0006).
+- The currency and owner fields are searchable dropdowns (bundled jQuery 3.7.1 and Select2 4.0.13, MIT).
+- Redesigned sign-in and setup pages.
+- The account, new-user and setup buttons stay disabled until the form is filled in and valid.
+
 - Renew button on items (keeps a renewal history), snooze for alerts, and an audit log of who changed what.
 - Two-factor sign-in (TOTP authenticator app, QR code, single-use recovery codes); admins can reset a user's two-factor.
 - Account page lists signed-in devices and can sign out the others.
@@ -17,7 +48,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - Account page: users can edit their email and change their own password (other sessions are signed out; email is read-only when single sign-on is enabled).
 - Optional Cc and Bcc addresses on SMTP notification channels. Bcc addresses are sent in the envelope only.
 - Responsive redesign: icon rail on tablets, top bar plus bottom tab bar on phones, bottom-sheet dialogs, stacked cards for every table.
-- New look: a calm "Vault" skin by default and a colourful "Sunrise" skin (Account > Appearance), vendored Plus Jakarta Sans, greeting card and charts on the dashboard, date stamps and Renew and Edit buttons on every item row, a resizable sidebar and an account menu.
+- New look with vendored Plus Jakarta Sans, date stamps and Renew and Edit buttons on every item row, a side bar and an account menu.
 - Command palette (Ctrl K) to search items and jump to any page, bulk actions on the item list (snooze, set owner, delete), and toast messages with a progress bar.
 - Redesigned Settings pages (cards, split layouts, channel list), a visual type picker in the item dialog, and timelines on the item detail page.
 - Owners as people: an optional owner email on each item (filled in from the matching user), a "My items" view, and alerts emailed straight to the owner through the first email channel (switch in Settings > Notifications).
@@ -28,16 +59,21 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - A read-only Viewer role that can look at items but not add, edit, archive or delete them.
 - A redesigned sign-in page, docs/git.md (Git workflow) and an updated README.
 - Board view (urgency lanes with countdown rings) and a month calendar page; bulk and owner features share one date model.
-- Four home screens (Cards, Briefing, Heatmap, Radar), chosen on the home page or under Account > Appearance.
 - Type-specific fields on items (for example registrar for domains, vendor and billing cycle for subscriptions), stored in a new `attrs` column (migration 0004) and shown on the item page.
 - Alerts reach whoever an item is assigned to: an owner name is matched to a user (username, email, or `first last` for `first.last@`), so owners saved without an email still get emailed.
 - Redesigned Users screen (people cards, role tiles, no page scroll) and a more compact, aligned layout across pages.
 
 ### Changed
 
+- One side bar (Home, Items, Calendar, Sources) with Add item on top; settings open from your name as You, Alerts, People and Advanced.
+- Home shows what needs attention, soonest first, with counts and an environment filter.
+- A Sources page brings together TLS and domain checks, Entra ID, the JSON API, YAML inventory and CSV import.
+- Items can record an environment and where they live, and SSH key is a new item type. Cost, currency, tags and runbook link sit under More options.
+- One look, light or dark or following the device: the extra styles, floating dock, text size and resizable side bar are gone.
 - Rewrote the application in Python (FastAPI, SQLAlchemy, Alembic) with PostgreSQL as the database, replacing the Go and SQLite implementation. Features, UI, security model and alert semantics are unchanged.
 - Configuration now uses `EXPIRIVO_DATABASE_URL`, `EXPIRIVO_HOST` and `EXPIRIVO_PORT` instead of `EXPIRIVO_DB` and `EXPIRIVO_ADDR`; a `.env` file is read from the working directory.
 - JOSE and OIDC ID-token verification uses `joserfc`; Argon2id uses `argon2-cffi`; encryption uses `cryptography` (AES-256-GCM, same `v1:` format).
+- `docker-compose.yml` uses the published image by default; building from source is a commented alternative.
 - Added a Dockerfile and a compose file that runs Expirivo with PostgreSQL, and a WSGI entry point for Passenger/cPanel hosting.
 
 ### Added (Milestone 4)

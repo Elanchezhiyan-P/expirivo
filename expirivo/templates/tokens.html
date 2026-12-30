@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% block content %}
 {% import "_macros.html" as m %}
-<div class="page-head"><div><h1>Settings</h1><p class="lede">API tokens let other systems read Expirivo data or register items through the JSON API (see docs/api.md). A token is shown once, when you create it. Only a hash is stored.</p></div></div>
+<div class="page-head"><div><h1>Advanced</h1><p class="lede">API tokens let other systems read Expirivo data or register items through the JSON API (see docs/api.md). A token is shown once, when you create it. Only a hash is stored.</p></div></div>
 {{ m.settings_nav("tokens") }}
 
 {% if new_token %}

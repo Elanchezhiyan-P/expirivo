@@ -36,6 +36,8 @@ Test a restore into a scratch database now and then. A backup you have never res
 
 Take a backup first, install the new version and start it. Schema changes are applied automatically at startup. To go back, restore the backup and start the older version.
 
+The upgrade that adds organisations moves your data into one organisation and cannot be reversed by a migration.
+
 ## Rotating the master key
 
 ```sh

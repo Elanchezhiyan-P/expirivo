@@ -12,6 +12,7 @@ ITEM_TYPES = [
     "domain",
     "api_key",
     "client_secret",
+    "ssh_key",
     "license",
     "subscription",
     "contract",
@@ -22,6 +23,7 @@ TYPE_LABELS = {
     "domain": "Domain",
     "api_key": "API key",
     "client_secret": "Client secret",
+    "ssh_key": "SSH key",
     "license": "Licence",
     "subscription": "Subscription",
     "contract": "Support contract",
@@ -34,6 +36,9 @@ YES_NO = ["Yes", "No"]
 
 def _f(key: str, label: str, placeholder: str = "", options: list[str] | None = None, hint: str = "") -> dict:
     return {"key": key, "label": label, "placeholder": placeholder, "options": options or [], "hint": hint}
+
+
+LOCATIONS = ["Self-hosted server", "Kubernetes", "AWS", "Azure", "Google Cloud", "Other"]
 
 
 # What each type needs to know besides name, date and owner. Never a secret value.
@@ -49,13 +54,15 @@ TYPE_FIELDS: dict[str, list[dict]] = {
     ],
     "api_key": [
         _f("service", "Service or provider", "Stripe, GitHub, AWS..."),
-        _f("environment", "Environment", options=ENVIRONMENTS),
         _f("used_by", "Where it is used", "Billing service, CI pipeline...", hint="Describe it. Never paste the key."),
     ],
     "client_secret": [
         _f("app", "App or client ID", "Billing app"),
         _f("tenant", "Tenant or directory", "contoso.onmicrosoft.com"),
-        _f("environment", "Environment", options=ENVIRONMENTS),
+    ],
+    "ssh_key": [
+        _f("server", "Server or account", "deploy@build-01"),
+        _f("used_by", "Where it is used", "Deploy job", hint="Describe it. Never paste the key."),
     ],
     "license": [
         _f("vendor", "Vendor", "Datadog, JetBrains..."),
@@ -75,13 +82,17 @@ TYPE_FIELDS: dict[str, list[dict]] = {
     ],
     "other": [],
 }
-# Types that normally carry a price: the form opens the cost fields for them.
-COST_TYPES = {"domain", "license", "subscription", "contract"}
+# Asked for every type, so anything can be told apart by where it runs.
+COMMON_FIELDS: list[dict] = [
+    _f("environment", "Environment", options=ENVIRONMENTS),
+    _f("location", "Where it lives", options=LOCATIONS),
+]
 NAME_HINTS = {
     "certificate": "api.example.com",
     "domain": "example.com",
     "api_key": "Stripe live API key",
     "client_secret": "Entra client secret: billing",
+    "ssh_key": "deploy@build-01 key",
     "license": "Datadog licence",
     "subscription": "Slack Business+",
     "contract": "Dell ProSupport",
@@ -111,6 +122,8 @@ ALERT_FAILED = "failed"
 
 SCOPE_READ = "read"
 SCOPE_WRITE = "write"
+
+SETTING_FEED_TOKEN = "feed_token"  # sealed with the master key
 
 DEFAULT_THRESHOLDS = [30, 14, 7, 1]
 EXPIRED_THRESHOLD = 0

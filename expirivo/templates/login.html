@@ -9,14 +9,16 @@
       {% if error %}<div class="alert alert-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>{{ error }}</div>{% endif %}
       <form method="post" action="/login">
         <input type="hidden" name="csrf_token" value="{{ csrf }}">
-        <div class="field">
-          <label for="u">Username</label>
-          <input id="u" name="username" value="{{ username }}" required autocomplete="username" autofocus>
+        <div class="field float">
+          <div class="float-box">
+            <input id="u" name="username" placeholder=" " value="{{ username }}" required autocomplete="username" autofocus>
+            <label for="u">Email</label>
+          </div>
         </div>
-        <div class="field">
-          <label for="pw">Password</label>
-          <div class="pw-wrap">
-            <input id="pw" name="password" type="password" required autocomplete="current-password">
+        <div class="field float">
+          <div class="float-box pw-wrap">
+            <input id="pw" name="password" type="password" placeholder=" " required autocomplete="current-password">
+            <label for="pw">Password</label>
             <button type="button" class="pw-toggle" data-toggle-password="#pw" aria-label="Show password" aria-pressed="false">Show</button>
           </div>
         </div>
@@ -25,6 +27,13 @@
       {% if oidc_name %}
       <div class="auth-or"><span>or</span></div>
       <a class="btn btn-lg" href="/auth/oidc/login">Sign in with {{ oidc_name }}</a>
+      {% endif %}
+      {% if demo %}
+      <div class="auth-or"><span>or</span></div>
+      <form method="post" action="/demo">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <button type="submit" class="btn btn-lg">View the demo as a guest</button>
+      </form>
       {% endif %}
     </div>
   </section>

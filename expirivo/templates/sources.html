@@ -1,0 +1,30 @@
+{% extends "layout.html" %}
+{% block content %}
+{% import "_macros.html" as m %}
+<div class="page-head"><div><h1>Sources</h1><p class="lede">Connect your platform once and expiry dates arrive by themselves.</p></div></div>
+{% macro row(name, what, state, url, action) %}<li><div><strong>{{ name }}</strong><span class="sub">{{ what }}</span></div><span class="state-text">{{ state }}</span>{% if url %}<a class="btn" href="{{ url }}">{{ action }}</a>{% endif %}</li>{% endmacro %}
+<div class="sources">
+<section class="card" aria-labelledby="h-checked">
+  <h2 id="h-checked">Checked for you</h2>
+  <p class="muted">No secret values are stored.</p>
+  <ul class="source-rows">
+    {{ row("TLS certificates", "Reads the certificate on any host and port", hosts ~ " host" ~ ("" if hosts == 1 else "s"), "/settings/probes", "Manage") }}
+    {{ row("Domains", "Registration expiry through RDAP", domains ~ " domain" ~ ("" if domains == 1 else "s"), "/settings/domains", "Manage") }}
+    {{ row("Microsoft Entra ID", "App secrets and certificates, set up with EXPIRIVO_ENTRA_* variables", "Connected" if entra else "Not set up", "", "") }}
+  </ul>
+</section>
+<section class="card" aria-labelledby="h-tools">
+  <h2 id="h-tools">From your own tools</h2>
+  <p class="muted">For pipelines and infrastructure as code.</p>
+  <ul class="source-rows">
+    {{ row("JSON API", "Add or update items from CI", tokens ~ " token" ~ ("" if tokens == 1 else "s"), "/settings/tokens", "API tokens") }}
+    {{ row("YAML inventory", "Keep the list in your Git repository, set up with EXPIRIVO_INVENTORY", "Connected" if inventory else "Not set up", "", "") }}
+    {{ row("CSV file", "Import a spreadsheet", "", "/items/import", "Import") }}
+  </ul>
+</section>
+<section class="card" aria-labelledby="h-host">
+  <h2 id="h-host">Self-hosted</h2>
+  <p class="muted">Expirivo {{ version }} runs on your own server, and what you track stays in your own database.</p>
+</section>
+</div>
+{% endblock %}

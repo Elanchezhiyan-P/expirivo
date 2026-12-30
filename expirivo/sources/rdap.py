@@ -30,6 +30,7 @@ def validate_domain(name: str) -> str | None:
 class RdapSource:
     name = c.SOURCE_RDAP
     min_interval = 6 * 3600.0
+    per_org = True
 
     def __init__(
         self, factory: sessionmaker[Session], allow_private: bool = False, bootstrap_url: str = DEFAULT_BOOTSTRAP
@@ -98,8 +99,9 @@ class RdapSource:
                     raise OSError(f"unreadable expiration date {ev.get('eventDate')!r}") from e
         raise OSError("the registry does not publish an expiration date for this domain")
 
-    def discover(self) -> SourceResult:
-        with self.factory() as db:
+    def discover(self, factory: sessionmaker[Session] | None = None) -> SourceResult:
+        factory = factory or self.factory  # the scheduler passes one scoped to an organisation
+        with factory() as db:
             targets = [(t.id, t.value, t.owner, t.tag_list) for t in repo.list_targets(db, c.TARGET_RDAP)]
 
         def one(t):  # noqa: ANN001, ANN202
@@ -111,7 +113,7 @@ class RdapSource:
         with ThreadPoolExecutor(4) as pool:
             results = list(pool.map(one, targets))
         out = SourceResult()
-        with self.factory() as db:
+        with factory() as db:
             for (tid, value, owner, tags), expiry, err in results:
                 if expiry is None:
                     out.keep.append(value)

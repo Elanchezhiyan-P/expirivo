@@ -72,11 +72,13 @@ Use [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:
 The project uses [Semantic Versioning](https://semver.org/). To cut a release:
 
 ```powershell
-# 1. Move the [Unreleased] entries in CHANGELOG.md under a new version heading and bump version in pyproject.toml
+# 1. Move the [Unreleased] entries in CHANGELOG.md under a new version heading and bump the version in pyproject.toml and expirivo/__init__.py
 git commit -am "chore: release 0.6.0"
 git tag -a v0.6.0 -m "Expirivo 0.6.0"
 git push origin main --tags
 ```
+
+Pushing the tag runs `.github/workflows/release.yml`: it checks that the tag matches the version and that CHANGELOG.md has a section for it, publishes the image to `ghcr.io/elanchezhiyan-p/expirivo`, and creates the GitHub Release. It does not run the tests, so tag a commit that has passed CI.
 
 Upgrading an existing installation is covered in [backup.md](backup.md): back up first, then restart; migrations run on startup.
 

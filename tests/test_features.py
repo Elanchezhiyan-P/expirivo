@@ -472,7 +472,7 @@ def test_search_json_and_palette(b):
     assert b.new_browser().get("/search.json?q=payments").status_code in (302, 303, 401)
     page = b.get("/").text
     assert 'id="palette"' in page and 'id="palette-open"' in page
-    assert "Next 6 months" in page
+    assert 'href="/sources"' in page
 
 
 def test_bulk_snooze_owner_and_delete(b):
@@ -540,3 +540,10 @@ def test_expiry_summary_counts(b):
     assert s["later"] >= 1 and s["earlier"] >= 1
     assert sum(n for _, n in s["types"]) == 4
     assert s["months"][0][0] == date(2026, 6, 1) and s["months"][-1][0] == date(2026, 11, 1)
+
+
+def test_bulk_owner_is_cut_to_the_column_length(b, factory):
+    one = make_item(b, name="long owner")
+    b.post("/items/bulk", {"ids": [one], "action": "owner", "owner": "x" * 150})
+    with factory() as db:
+        assert repo.get_item(db, int(one)).owner == "x" * 100

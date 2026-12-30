@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import constants as c
+from . import tenancy
 from .engine import STATUSES, Status, status_bounds
 from .models import (
     Alert,
@@ -19,6 +20,9 @@ from .models import (
     Identity,
     Item,
     ItemTag,
+    Membership,
+    Organisation,
+    OrgSetting,
     Renewal,
     SavedFilter,
     Setting,
@@ -41,15 +45,98 @@ def _now() -> datetime:
     return now_utc()
 
 
+# ----------------------------------------------------------- organisations
+
+
+def default_org_id(db: Session) -> int:
+    """The first organisation: where server-level configuration and new single sign-on users belong."""
+    org = db.scalar(select(func.min(Organisation.id)))
+    if org is None:
+        raise NotFoundError("no organisation")
+    return org
+
+
+def list_organisation_ids(db: Session) -> list[int]:
+    return list(db.scalars(select(Organisation.id).order_by(Organisation.id)))
+
+
+def create_organisation(db: Session, name: str) -> Organisation:
+    org = Organisation(name=name[:100])
+    db.add(org)
+    db.flush()
+    return org
+
+
+def user_organisations(db: Session, user_id: int) -> list[tuple[int, str]]:
+    """Every organisation this person belongs to, oldest first."""
+    stmt = (
+        select(Organisation.id, Organisation.name)
+        .join(Membership, Membership.org_id == Organisation.id)
+        .where(Membership.user_id == user_id)
+        .order_by(Organisation.id)
+    )
+    with tenancy.system(db):
+        return [(i, n) for i, n in db.execute(stmt).all()]
+
+
+def add_member(db: Session, org_id: int, user: User, role: str) -> None:
+    with tenancy.system(db):
+        if db.get(Membership, (org_id, user.id)):
+            raise ConflictError("already a member")
+        db.add(Membership(org_id=org_id, user_id=user.id, role=role))
+        db.flush()
+    db.expire(user, ["memberships"])
+
+
+def set_role(db: Session, user: User, role: str) -> None:
+    """Change the person's role in the session's organisation."""
+    user.memberships[0].role = role
+    db.flush()
+
+
+def _new_member_org(db: Session) -> int:
+    scope = tenancy.scope_of(db)
+    return scope if isinstance(scope, int) else default_org_id(db)
+
+
 # ---------------------------------------------------------------- settings
 
 
 def get_setting(db: Session, key: str, default: str = "") -> str:
-    row = db.get(Setting, key)
+    """A setting of the session's organisation."""
+    row = db.scalar(select(OrgSetting).where(OrgSetting.key == key))
     return row.value if row else default
 
 
 def set_setting(db: Session, key: str, value: str) -> None:
+    row = db.scalar(select(OrgSetting).where(OrgSetting.key == key))
+    if row:
+        row.value = value
+    else:
+        db.add(OrgSetting(key=key, value=value))
+    db.flush()
+
+
+def delete_setting(db: Session, key: str) -> bool:
+    row = db.scalar(select(OrgSetting).where(OrgSetting.key == key))
+    if row:
+        db.delete(row)
+        db.flush()
+    return row is not None
+
+
+def settings_everywhere(db: Session, key: str) -> list[OrgSetting]:
+    """One setting as every organisation has it (calendar feed lookup, key rotation)."""
+    with tenancy.system(db):
+        return list(db.scalars(select(OrgSetting).where(OrgSetting.key == key).order_by(OrgSetting.org_id)))
+
+
+def get_global_setting(db: Session, key: str, default: str = "") -> str:
+    row = db.get(Setting, key)
+    return row.value if row else default
+
+
+def set_global_setting(db: Session, key: str, value: str) -> None:
     row = db.get(Setting, key)
     if row:
         row.value = value
@@ -73,9 +160,11 @@ def create_first_admin(db: Session, username: str, email: str, password_hash: st
 
 
 def create_user(db: Session, username: str, email: str, password_hash: str, role: str) -> User:
+    """A new account that is a member of the session's organisation."""
     if get_user_by_username(db, username):
         raise ConflictError("username taken")
-    user = User(username=username, email=email, password_hash=password_hash, role=role, disabled=False)
+    user = User(username=username, email=email, password_hash=password_hash, disabled=False)
+    user.memberships.append(Membership(org_id=_new_member_org(db), role=role))
     db.add(user)
     try:
         db.flush()
@@ -86,40 +175,63 @@ def create_user(db: Session, username: str, email: str, password_hash: str, role
 
 
 def get_user(db: Session, user_id: int) -> User | None:
+    """Any account. Use ``get_member`` for anything an organisation's administrator does."""
     return db.get(User, user_id)
+
+
+def get_member(db: Session, user_id: int) -> User | None:
+    return db.scalar(select(User).join(User.memberships).where(User.id == user_id))
+
+
+def is_shared_account(db: Session, user_id: int) -> bool:
+    """True when the person also belongs to another organisation."""
+    return len(user_organisations(db, user_id)) > 1
 
 
 def get_user_by_username(db: Session, username: str) -> User | None:
     return db.scalar(select(User).where(func.lower(User.username) == username.lower()))
 
 
-def owner_key_matches(owner: str, username: str, email: str) -> bool:
-    """True when a free-text owner names this person: username, email, or ``first last`` for ``first.last@``."""
+def owner_key_matches(owner: str, username: str, email: str, name: str = "") -> bool:
+    """True when a free-text owner names this person: username, email, ``first last`` for ``first.last@``,
+    or the name on their account."""
     key = " ".join(owner.lower().split())
     if not key:
         return False
     dotted = key.replace(" ", ".")
     local = email.lower().split("@")[0] if email else ""
-    return key in (username.lower(), email.lower()) or dotted in (username.lower(), local)
+    return key in (username.lower(), email.lower(), " ".join(name.lower().split())) or dotted in (
+        username.lower(),
+        local,
+    )
 
 
 def resolve_owner_email(db: Session, owner: str) -> str:
-    """The email of the active user an owner name refers to, or an empty string."""
-    for u in db.scalars(select(User).where(User.disabled.is_(False), User.email != "")):
+    """The email of the active user an owner name refers to, or an empty string.
+
+    Usernames and emails are unique; a name shared by two people picks neither of them.
+    """
+    stmt = select(User).join(User.memberships).where(User.disabled.is_(False), User.email != "")
+    users = list(db.scalars(stmt))
+    for u in users:
         if owner_key_matches(owner, u.username, u.email):
             return u.email
-    return ""
+    named = [u.email for u in users if owner_key_matches(owner, u.username, u.email, u.display_name)]
+    return named[0] if len(named) == 1 else ""
 
 
 def list_users(db: Session) -> list[User]:
-    return list(db.scalars(select(User).order_by(func.lower(User.username))))
+    return list(db.scalars(select(User).join(User.memberships).order_by(func.lower(User.username))))
 
 
 def count_active_admins(db: Session) -> int:
-    return (
-        db.scalar(select(func.count()).select_from(User).where(User.role == c.ROLE_ADMIN, User.disabled.is_(False)))
-        or 0
+    stmt = (
+        select(func.count())
+        .select_from(User)
+        .join(Membership, Membership.user_id == User.id)
+        .where(Membership.role == c.ROLE_ADMIN, User.disabled.is_(False))
     )
+    return db.scalar(stmt) or 0
 
 
 def set_user_disabled(db: Session, user: User, disabled: bool) -> None:
@@ -133,7 +245,14 @@ def set_user_disabled(db: Session, user: User, disabled: bool) -> None:
 
 
 def create_session(
-    db: Session, token_hash: str, user_id: int, ttl_seconds: int, *, ip: str = "", user_agent: str = ""
+    db: Session,
+    token_hash: str,
+    user_id: int,
+    ttl_seconds: int,
+    *,
+    ip: str = "",
+    user_agent: str = "",
+    org_id: int | None = None,
 ) -> None:
     now = _now()
     db.add(
@@ -144,6 +263,7 @@ def create_session(
             expires_at=now + timedelta(seconds=ttl_seconds),
             ip=ip[:64],
             user_agent=user_agent[:200],
+            org_id=org_id,
         )
     )
     db.flush()
@@ -170,6 +290,10 @@ def get_session_user(db: Session, token_hash: str) -> User | None:
         .join(UserSession, UserSession.user_id == User.id)
         .where(UserSession.token_hash == token_hash, UserSession.expires_at > _now(), User.disabled.is_(False))
     )
+
+
+def get_session(db: Session, token_hash: str) -> UserSession | None:
+    return db.scalar(select(UserSession).where(UserSession.token_hash == token_hash, UserSession.expires_at > _now()))
 
 
 def delete_session(db: Session, token_hash: str) -> None:
@@ -658,7 +782,8 @@ def create_oidc_user(db: Session, base_username: str, email: str, issuer: str, s
         username = f"{base_username}-{i}"
     else:
         raise ConflictError("no free username")
-    user = User(username=username, email=email, password_hash="", role=c.ROLE_USER, disabled=False)
+    user = User(username=username, email=email, password_hash="", disabled=False)
+    user.memberships.append(Membership(org_id=default_org_id(db), role=c.ROLE_USER))
     db.add(user)
     db.flush()
     db.add(Identity(issuer=issuer, subject=subject, user_id=user.id))
@@ -674,7 +799,8 @@ def create_api_token(db: Session, name: str, token_hash: str, scope: str, create
 
 
 def get_api_token_by_hash(db: Session, token_hash: str) -> ApiToken | None:
-    return db.scalar(select(ApiToken).where(ApiToken.token_hash == token_hash))
+    with tenancy.system(db):  # the token says which organisation is calling
+        return db.scalar(select(ApiToken).where(ApiToken.token_hash == token_hash))
 
 
 def touch_api_token(db: Session, tok: ApiToken) -> None:
@@ -769,11 +895,11 @@ PENDING_2FA = "p2fa:"  # settings.key is 64 characters: prefix plus 40 hex chara
 
 
 def start_pending_2fa(db: Session, token_hash: str, user_id: int, expires_ts: float) -> None:
-    set_setting(db, PENDING_2FA + token_hash[:40], f"{user_id}|{int(expires_ts)}")
+    set_global_setting(db, PENDING_2FA + token_hash[:40], f"{user_id}|{int(expires_ts)}")
 
 
 def get_pending_2fa(db: Session, token_hash: str, now_ts: float) -> int | None:
-    raw = get_setting(db, PENDING_2FA + token_hash[:40])
+    raw = get_global_setting(db, PENDING_2FA + token_hash[:40])
     try:
         user_id, expires = raw.split("|")
         return int(user_id) if int(expires) > now_ts else None
@@ -798,11 +924,11 @@ RECOVERY = "recovery:"
 
 
 def set_recovery_hashes(db: Session, user_id: int, hashes: list[str]) -> None:
-    set_setting(db, f"{RECOVERY}{user_id}", "\n".join(hashes))
+    set_global_setting(db, f"{RECOVERY}{user_id}", "\n".join(hashes))
 
 
 def get_recovery_hashes(db: Session, user_id: int) -> list[str]:
-    return [h for h in get_setting(db, f"{RECOVERY}{user_id}").split("\n") if h]
+    return [h for h in get_global_setting(db, f"{RECOVERY}{user_id}").split("\n") if h]
 
 
 # ------------------------------------------------------------------ health

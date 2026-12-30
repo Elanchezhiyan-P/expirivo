@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% block content %}
 {% import "_macros.html" as m %}
-<div class="page-head"><div><h1>Settings</h1><p class="lede">Every alert Expirivo has sent, and every one that failed. Failed alerts are retried on the next run.</p></div></div>
+<div class="page-head"><div><h1>Alerts</h1><p class="lede">Every alert Expirivo has sent, and every one that failed. Failed alerts are retried on the next run.</p></div></div>
 {{ m.settings_nav("alerts") }}
 <nav class="seg-tabs" aria-label="Filter alerts">
   <a href="/settings/alerts"{% if not status_filter %} aria-current="true"{% endif %}>All</a>
