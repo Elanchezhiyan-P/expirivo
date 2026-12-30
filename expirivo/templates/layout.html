@@ -41,7 +41,8 @@
     <div class="side-end">
       <button type="button" class="usermenu-btn{% if active in ("account", "settings") %} current{% endif %}" id="usermenu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="usermenu" title="Settings and sign out">
         <span class="avatar" aria-hidden="true">{{ user.display_name[:1] }}</span>
-        <span class="who-text"><strong>{{ user.display_name }}</strong><span class="muted">{% if user.is_admin %}Administrator{% else %}User{% endif %}</span></span>
+        {% set org_name = orgs|selectattr("0", "equalto", org_id)|map(attribute="1")|first if orgs|length > 1 else "" %}
+        <span class="who-text"><strong>{{ user.display_name }}</strong>{% if org_name %}<span class="muted who-org" title="{{ org_name }}">{{ org_name }}</span>{% else %}<span class="muted">{% if user.is_admin %}Administrator{% else %}User{% endif %}</span>{% endif %}</span>
         <svg class="chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 15l6-6 6 6"/></svg>
       </button>
       <div class="usermenu" id="usermenu" role="menu" aria-label="Settings and sign out" hidden>
@@ -51,9 +52,10 @@
         <form method="post" action="/org/switch">
           <input type="hidden" name="csrf_token" value="{{ csrf }}">
           <input type="hidden" name="org_id" value="{{ id }}">
-          <button type="submit" class="menu-item" role="menuitem"{% if id == org_id %} aria-current="true"{% endif %}><span class="menu-label">{{ name }}{% if id == org_id %} (current){% endif %}</span></button>
+          <button type="submit" class="menu-item" role="menuitem" title="{{ name }}"{% if id == org_id %} aria-current="true"{% endif %}><span class="menu-check">{% if id == org_id %}{{ m.icon("check") }}{% endif %}</span><span class="menu-label">{{ name }}</span></button>
         </form>
         {% endfor %}
+        <span class="menu-sep" aria-hidden="true"></span>
         {% endif %}
         <span class="menu-title">Settings</span>
         <a class="menu-item" role="menuitem" href="/account">{{ m.icon("account") }}<span class="menu-label">You</span></a>

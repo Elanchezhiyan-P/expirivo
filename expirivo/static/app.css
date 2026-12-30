@@ -1221,6 +1221,11 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 5%, var(--surface)
 .menu-item:hover, .menu-item:focus-visible { background: var(--surface-3); color: var(--text); outline: none; }
 .menu-item:focus-visible { box-shadow: 0 0 0 2px var(--focus) inset; }
 .menu-item .icon { color: var(--muted); }
+/* Organisation switcher: the tick sits where other items have their icon, so the names line up. */
+.menu-check { display: flex; width: 20px; height: 20px; flex: none; }
+.menu-item .menu-check .icon { color: var(--accent); }
+.menu-check ~ .menu-label { min-width: 0; overflow-wrap: anywhere; }
+.usermenu-btn .who-org { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-reduced-motion: no-preference) {
   .usermenu:not([hidden]) { animation: pop .16s var(--ease); }
 }
@@ -1240,6 +1245,16 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 5%, var(--surface)
   .side-end { margin: 0; }
   .usermenu-btn { width: auto; padding: .25rem; }
   .usermenu { left: auto; right: 0; bottom: auto; top: calc(100% + .6rem); }
+}
+/* The menu may grow past the sidebar so that organisation names stay on one line. */
+@media (min-width: 48.01rem) {
+  .usermenu:has(.menu-check) { right: auto; width: max-content; min-width: 13rem; max-width: 18rem; }
+}
+/* The narrow sidebar keeps the organisation name under the avatar, like the labels under the icons. */
+@media (min-width: 48.01rem) and (max-width: 62rem) {
+  .usermenu-btn { flex-direction: column; gap: .25rem; }
+  .usermenu-btn .who-text:has(.who-org) { display: flex; max-width: 100%; font-size: .68rem; text-align: center; }
+  .usermenu-btn .who-text:has(.who-org) strong { display: none; }
 }
 
 /* =====================================================================
