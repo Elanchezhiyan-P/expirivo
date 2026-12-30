@@ -58,7 +58,7 @@ def engine(db_url):
 
 @pytest.fixture
 def factory(engine):
-    return make_session_factory(engine)
+    return make_session_factory(engine, org_id=1)  # the organisation the migration creates
 
 
 @pytest.fixture

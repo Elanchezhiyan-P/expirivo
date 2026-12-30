@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from . import repo, secretbox
 from .config import Config
-from .db import make_engine, make_session_factory, migrate
+from .db import bypasses_row_security, make_engine, make_session_factory, migrate
 from .scheduler import Scheduler
 from .secretbox import Box
 from .sources import Source
@@ -72,6 +72,10 @@ def build(cfg: Config, *, force_sources: bool = False, allow_pending_key: bool =
     box = Box(key, reload=lambda: secretbox.find_key(cfg.master_key, cfg.master_key_file))
     engine = make_engine(cfg.database_url)
     migrate(engine)
+    if bypasses_row_security(engine):
+        logging.getLogger("expirivo.db").warning(
+            "the database role bypasses row level security; use an ordinary role to keep organisations apart"
+        )
     factory = make_session_factory(engine)
     if not box.ready:
         with factory() as db:

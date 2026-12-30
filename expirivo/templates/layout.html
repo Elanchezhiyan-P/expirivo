@@ -45,6 +45,16 @@
         <svg class="chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 15l6-6 6 6"/></svg>
       </button>
       <div class="usermenu" id="usermenu" role="menu" aria-label="Settings and sign out" hidden>
+        {% if orgs|length > 1 %}
+        <span class="menu-title">Organisation</span>
+        {% for id, name in orgs %}
+        <form method="post" action="/org/switch">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <input type="hidden" name="org_id" value="{{ id }}">
+          <button type="submit" class="menu-item" role="menuitem"{% if id == org_id %} aria-current="true"{% endif %}><span class="menu-label">{{ name }}{% if id == org_id %} (current){% endif %}</span></button>
+        </form>
+        {% endfor %}
+        {% endif %}
         <span class="menu-title">Settings</span>
         <a class="menu-item" role="menuitem" href="/account">{{ m.icon("account") }}<span class="menu-label">You</span></a>
         {% if user.is_admin %}

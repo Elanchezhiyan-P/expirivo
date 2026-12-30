@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from .. import constants as c
-from .. import demo, notify, repo, secretbox
+from .. import demo, notify, repo, secretbox, tenancy
 from ..engine import STATUSES, Status, effective_thresholds
 from ..models import User
 from ..repo import ConflictError, ListFilter
@@ -157,6 +157,7 @@ def setup_submit(
             return render(request, "setup.html", "Set up Expirivo", status=500, form=form)
         st.box.install(secretbox.decode_key(new_key))
     try:
+        tenancy.set_scope(db, repo.default_org_id(db))
         admin = repo.create_first_admin(db, form.username, form.email, st.hasher.hash(password))
         admin.first_name, admin.last_name = form.first_name, form.last_name
         db.commit()
@@ -210,7 +211,12 @@ def demo_login(request: Request, db: Session = Depends(get_db), _u: User | None 
     return resp
 
 
-def start_session(request: Request, db: Session, user: User, response: Response) -> None:
+def start_session(request: Request, db: Session, user: User, response: Response, action: str = "") -> None:
+    """Sign the user in to their first organisation, recording ``action`` in its audit log."""
+    org_id = next((i for i, _ in repo.user_organisations(db, user.id)), None)
+    tenancy.set_scope(db, org_id)
+    if action and org_id is not None:
+        audit(db, user, action)
     token, hashed = new_token()
     repo.create_session(
         db,
@@ -219,6 +225,7 @@ def start_session(request: Request, db: Session, user: User, response: Response)
         request.app.state.cfg.session_ttl,
         ip=client_ip(request),
         user_agent=request.headers.get("user-agent", ""),
+        org_id=org_id,
     )
     db.commit()
     set_session_cookie(response, token, request.app.state.cfg.session_ttl)
@@ -267,10 +274,25 @@ def login_submit(
         from .extra import begin_two_factor
 
         return begin_two_factor(request, db, user)
-    audit(db, user, "login")
     resp = redirect(request, "/")
-    start_session(request, db, user, resp)
+    start_session(request, db, user, resp, "login")
     return resp
+
+
+@router.post("/org/switch", dependencies=protected)
+def org_switch(
+    request: Request,
+    org_id: int = Form(0),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+):
+    """Look at another organisation the person belongs to."""
+    row = repo.get_session(db, hash_token(request.cookies.get(SESSION_COOKIE, "")))
+    if row is None or org_id not in [i for i, _ in request.state.orgs]:
+        raise AppError(404, "Not found", "That organisation does not exist.")
+    row.org_id = org_id
+    db.commit()
+    return redirect(request, "/")
 
 
 # ---------------------------------------------------------------- account
@@ -1118,10 +1140,16 @@ def user_create(
 
 
 def _target_user(db: Session, user_id: int) -> User:
-    u = repo.get_user(db, user_id)
+    u = repo.get_member(db, user_id)
     if u is None:
         raise AppError(404, "User not found", "That user does not exist.")
     return u
+
+
+def require_own_account(db: Session, u: User) -> None:
+    """An administrator must not take over or lock an account that another organisation also relies on."""
+    if repo.is_shared_account(db, u.id):
+        raise AppError(403, "Not allowed", "This person also belongs to another organisation.")
 
 
 def _last_admin(db: Session, u: User) -> bool:
@@ -1141,7 +1169,7 @@ def user_role(
         raise AppError(400, "Bad request", "Unknown role.")
     if role != u.role and u.role == c.ROLE_ADMIN and _last_admin(db, u):
         return _users_page(request, db, 409, row_error="At least one active administrator is required.")
-    u.role = role
+    repo.set_role(db, u, role)
     audit(db, user, "user.role", u.username, role)
     db.commit()
     return redirect(request, "/settings/users?ok=userupd")
@@ -1156,6 +1184,7 @@ def user_status(
     user: User = Depends(require_admin),
 ):
     u = _target_user(db, user_id)
+    require_own_account(db, u)
     disable = disabled == "1"
     if disable and _last_admin(db, u):
         return _users_page(request, db, 409, row_error="At least one active administrator is required.")
@@ -1175,6 +1204,7 @@ def user_password(
     user: User = Depends(require_admin),
 ):
     u = _target_user(db, user_id)
+    require_own_account(db, u)
     errs = validate_account(u.username, "", password, confirm, True)
     if "password" in errs or "confirm" in errs:
         return _users_page(
@@ -1251,13 +1281,14 @@ class TargetForm:
 
 
 def refresh_async(request: Request, source: str) -> None:
+    org_id = request.state.org_id
     sched = request.app.state.scheduler
     if sched is None:
         return
 
     def run() -> None:
         try:
-            sched.refresh_by_name(source)
+            sched.refresh_by_name(source, org_id)
         except Exception as e:  # noqa: BLE001 - the scheduler also records failures on each target
             log.warning("background refresh failed source=%s err=%s", source, e)
 
@@ -1335,6 +1366,8 @@ for _k in (TLS_KIND, RDAP_KIND):
 def sources_page(request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)) -> Response:
     """Every way expiry dates can arrive without being typed."""
     cfg = request.app.state.cfg
+    # Entra and the inventory file are configured on the server, so only its own organisation has them.
+    own = request.state.org_id == repo.default_org_id(db)
     return render(
         request,
         "sources.html",
@@ -1343,8 +1376,8 @@ def sources_page(request: Request, db: Session = Depends(get_db), user: User = D
         hosts=repo.count_targets(db, c.TARGET_TLS),
         domains=repo.count_targets(db, c.TARGET_RDAP),
         tokens=len(repo.list_api_tokens(db)),
-        entra=bool(cfg.entra_tenant_id and cfg.entra_client_id),
-        inventory=bool(cfg.inventory_file),
+        entra=own and bool(cfg.entra_tenant_id and cfg.entra_client_id),
+        inventory=own and bool(cfg.inventory_file),
     )
 
 

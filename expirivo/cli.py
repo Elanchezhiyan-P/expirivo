@@ -1,13 +1,16 @@
-"""Command line entry point: serve, check, genkey, rotate-key, healthcheck and version."""
+"""Command line entry point: serve, check, genkey, rotate-key, create-org, healthcheck and version."""
 
 from __future__ import annotations
 
 import sys
 
-from . import __version__, repo, secretbox
+from sqlalchemy import select
+
+from . import __version__, repo, secretbox, tenancy
 from . import constants as c
 from .config import Config, ConfigError, load_config, load_dotenv
 from .db import RunLockedError, make_engine, make_session_factory, migrate
+from .models import Channel, User
 from .runtime import build, setup_logging
 
 CHECK_LOCK_WAIT = 60.0  # seconds "check" waits for a running evaluation before giving up
@@ -20,6 +23,7 @@ Commands:
                (0 ok, 1 an item is expired or due within 7 days, 2 error)
   genkey       Print a new random master key (base64)
   rotate-key   Re-encrypt stored secrets: EXPIRIVO_MASTER_KEY_OLD -> EXPIRIVO_MASTER_KEY
+  create-org   Add an organisation: create-org "NAME" --admin USERNAME
   healthcheck  Probe /healthz on the local server (for container health checks)
   version      Print the version
 
@@ -85,24 +89,48 @@ def _rotate(args: list[str]) -> int:
     engine = make_engine(cfg.database_url)
     migrate(engine)
     with make_session_factory(engine)() as db:
-        channels = [ch for ch in repo.list_channels(db) if ch.secret_enc]
-        users = [u for u in repo.list_users(db) if u.totp_secret_enc]
-        feed = repo.get_setting(db, c.SETTING_FEED_TOKEN)
+        tenancy.set_scope(db, tenancy.SYSTEM)  # one key protects every organisation
+        channels = [ch for ch in db.scalars(select(Channel)) if ch.secret_enc]
+        users = [u for u in db.scalars(select(User)) if u.totp_secret_enc]
+        feeds = repo.settings_everywhere(db, c.SETTING_FEED_TOKEN)
         # Decrypt everything first so a wrong old key changes nothing.
         channel_plain = [old_box.open(ch.secret_enc) for ch in channels]
         totp_plain = [old_box.open(u.totp_secret_enc) for u in users]
-        feed_plain = old_box.open(feed) if feed else ""
+        feed_plain = [old_box.open(row.value) for row in feeds]
         for ch, text in zip(channels, channel_plain, strict=True):
             ch.secret_enc = new_box.seal(text)
         for u, text in zip(users, totp_plain, strict=True):
             u.totp_secret_enc = new_box.seal(text)
-        if feed:
-            repo.set_setting(db, c.SETTING_FEED_TOKEN, new_box.seal(feed_plain))
+        for row, text in zip(feeds, feed_plain, strict=True):
+            row.value = new_box.seal(text)
         db.commit()
     print(
         f"re-encrypted {len(channels)} channel(s), {len(users)} two-factor secret(s) and "
-        f"{1 if feed else 0} calendar link(s). Remove EXPIRIVO_MASTER_KEY_OLD and start serve with the new key."
+        f"{len(feeds)} calendar link(s). Remove EXPIRIVO_MASTER_KEY_OLD and start serve with the new key."
     )
+    return 0
+
+
+def _create_org(args: list[str]) -> int:
+    """Add an organisation and make an existing account its administrator."""
+    cfg = _config(args)
+    if "--config" in args:
+        i = args.index("--config")
+        args = args[:i] + args[i + 2 :]
+    if len(args) != 3 or args[1] != "--admin" or not args[0].strip():
+        raise ValueError('usage: expirivo create-org "NAME" --admin USERNAME')
+    if not cfg.database_url:
+        raise ValueError("no database: set EXPIRIVO_DATABASE_URL")
+    engine = make_engine(cfg.database_url)
+    migrate(engine)
+    with make_session_factory(engine)() as db:
+        user = repo.get_user_by_username(db, args[2])
+        if user is None:
+            raise ValueError(f"no account named {args[2]!r}")
+        org = repo.create_organisation(db, args[0].strip())
+        repo.add_member(db, org.id, user, c.ROLE_ADMIN)
+        db.commit()
+        print(f"created organisation {org.id} ({org.name}) with administrator {user.username}")
     return 0
 
 
@@ -134,7 +162,13 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "genkey":
         print(secretbox.generate_key())
         return 0
-    handlers = {"serve": _serve, "check": _check, "rotate-key": _rotate, "healthcheck": _healthcheck}
+    handlers = {
+        "serve": _serve,
+        "check": _check,
+        "rotate-key": _rotate,
+        "create-org": _create_org,
+        "healthcheck": _healthcheck,
+    }
     if cmd not in handlers:
         print(f"unknown command {cmd!r}\n\n{USAGE}", file=sys.stderr, end="")
         return 2

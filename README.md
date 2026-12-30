@@ -94,7 +94,7 @@ Environment variables, plus an optional YAML file (`--config` or `EXPIRIVO_CONFI
 | `EXPIRIVO_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_NAME`, `_AUTO_CREATE` | empty | OpenID Connect login ([docs/oidc.md](docs/oidc.md)); needs `EXPIRIVO_BASE_URL` |
 | `EXPIRIVO_ENTRA_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET` | empty | Entra ID app secret and certificate discovery ([docs/sources.md](docs/sources.md)) |
 
-Commands (`python -m expirivo <command>` or the `expirivo` script): `serve`, `check`, `genkey`, `rotate-key`, `healthcheck`, `version`. Health endpoint: `GET /healthz`.
+Commands (`python -m expirivo <command>` or the `expirivo` script): `serve`, `check`, `genkey`, `rotate-key`, `create-org`, `healthcheck`, `version`. Health endpoint: `GET /healthz`.
 
 ### Check mode for cron and CI
 
@@ -130,6 +130,7 @@ It uses the same database and the same "fire once" records as `serve`, so runnin
 - **Owners as people:** give an item an owner email (filled in automatically when the owner is a user with an email) and Expirivo also emails the owner directly through your first email channel. Turn this off in Settings > Alerts.
 - **Search and jump:** press `Ctrl K` (`Cmd K` on Mac) to find items and open any page.
 - **Keyboard:** `n` new item, `/` search, `g` then `d` home, `g` then `i` items.
+- **Organisations:** one installation can keep several apart. `python -m expirivo create-org "Name" --admin USERNAME` adds one; see [docs/security.md](docs/security.md#organisations).
 - **Settings:** click your name at the bottom of the side bar. Appearance follows your device unless you choose light or dark.
 
 ## How alerts work

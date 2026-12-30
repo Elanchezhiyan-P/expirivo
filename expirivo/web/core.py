@@ -17,7 +17,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from sqlalchemy.orm import Session
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from .. import __version__, demo, repo
+from .. import __version__, demo, repo, tenancy
 from .. import constants as c
 from ..engine import Status
 from ..models import User
@@ -168,6 +168,8 @@ def page_context(request: Request, /, title: str = "", active: str = "", **data:
         "user": getattr(request.state, "user", None),
         "csrf": getattr(request.state, "csrf", ""),
         "flash": FLASH.get(ok, ""),
+        "orgs": getattr(request.state, "orgs", []),
+        "org_id": getattr(request.state, "org_id", None),
         "version": __version__,
         "asset_v": ASSET_VERSION,
         **data,
@@ -205,6 +207,7 @@ def audit(db: Session, user: User | None, action: str, target: str = "", detail:
 def get_db(request: Request):  # noqa: ANN201
     """A session per request. Handlers commit explicitly; this only closes it."""
     session = request.app.state.factory()
+    tenancy.set_scope(session, None)  # sees no organisation's data until the caller is known
     try:
         yield session
     finally:
@@ -228,7 +231,15 @@ def is_secure(request: Request) -> bool:
 
 def optional_user(request: Request, db: Session = Depends(get_db)) -> User | None:
     token = request.cookies.get(SESSION_COOKIE, "")
-    user = repo.get_session_user(db, hash_token(token)) if token else None
+    hashed = hash_token(token) if token else ""
+    user = repo.get_session_user(db, hashed) if token else None
+    if user is not None:
+        orgs = repo.user_organisations(db, user.id)
+        row = repo.get_session(db, hashed)
+        member_of = [i for i, _ in orgs]
+        org_id = row.org_id if row and row.org_id in member_of else next(iter(member_of), None)
+        tenancy.set_scope(db, org_id)
+        request.state.orgs, request.state.org_id = orgs, org_id
     request.state.user = user
     return user
 
@@ -236,6 +247,8 @@ def optional_user(request: Request, db: Session = Depends(get_db)) -> User | Non
 def require_user(request: Request, user: User | None = Depends(optional_user), db: Session = Depends(get_db)) -> User:
     if user is None:
         raise RedirectTo("/login")
+    if not user.role:
+        raise AppError(403, "No organisation", "Your account is not a member of any organisation.")
     if demo.is_guest(user):
         if not (request.app.state.cfg.demo and demo.only_sample_data(db)):
             raise RedirectTo("/login")

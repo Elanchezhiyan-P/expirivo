@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import constants as c
-from . import repo
+from . import repo, tenancy
 from .models import Item, User
 from .repo import ItemData
 
@@ -36,13 +36,16 @@ def is_guest(user: User) -> bool:
 
 
 def only_sample_data(db: Session) -> bool:
-    return db.scalar(select(Item.id).where(Item.source != SOURCE).limit(1)) is None
+    """No organisation holds anything real."""
+    with tenancy.system(db):
+        return db.scalar(select(Item.id).where(Item.source != SOURCE).limit(1)) is None
 
 
 def guest_user(db: Session, today: date) -> User | None:
     """The guest account, creating it and the sample items on first use; None if guest access is not safe."""
     if not only_sample_data(db):
         return None
+    tenancy.set_scope(db, repo.default_org_id(db))
     user = repo.get_user_by_username(db, USERNAME)
     if user is None:
         user = repo.create_user(db, USERNAME, "", "", c.ROLE_VIEWER)

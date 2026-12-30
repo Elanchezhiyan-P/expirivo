@@ -18,10 +18,10 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from sqlalchemy.orm import Session
 
 from .. import constants as c
-from .. import repo, totp
+from .. import repo, tenancy, totp
 from ..constants import DATE_FORMAT
 from ..ical import build_ics
-from ..models import Setting, User
+from ..models import User
 from ..repo import ListFilter
 from ..scheduler import (
     SETTING_DIGEST_DAY,
@@ -47,7 +47,7 @@ from .core import (
     require_editor,
     require_user,
 )
-from .ui import _load_item, _require_ui_item, parse_filter, start_session, today
+from .ui import _load_item, _require_ui_item, parse_filter, require_own_account, start_session, today
 from .views import ItemForm, cost_input, view_items
 
 log = logging.getLogger("expirivo.web")
@@ -595,9 +595,7 @@ def calendar_regenerate(request: Request, db: Session = Depends(get_db), user: U
 
 @router.post("/settings/calendar/delete", dependencies=protected)
 def calendar_delete(request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)):
-    row = db.get(Setting, FEED_KEY)
-    if row:
-        db.delete(row)
+    if repo.delete_setting(db, FEED_KEY):
         audit(db, user, "calendar.delete")
         db.commit()
     return redirect(request, "/settings/calendar?ok=feeddeleted")
@@ -605,9 +603,18 @@ def calendar_delete(request: Request, db: Session = Depends(get_db), user: User 
 
 @router.get("/calendar/{token}.ics")
 def calendar_feed(token: str, request: Request, db: Session = Depends(get_db)):
-    expected = _feed_token(db, request)
-    if not expected or not secrets.compare_digest(token.encode(), expected.encode()):
+    box = request.app.state.box
+    org_id = next(
+        (
+            row.org_id
+            for row in repo.settings_everywhere(db, FEED_KEY)
+            if secrets.compare_digest(token.encode(), box.open(row.value).encode())
+        ),
+        None,
+    )
+    if org_id is None:
         raise AppError(404, "Page not found", "That page does not exist.")
+    tenancy.set_scope(db, org_id)
     body = build_ics(repo.all_items(db), request.app.state.cfg.base_url, request.app.state.clock())
     return Response(body, media_type="text/calendar; charset=utf-8", headers={"Cache-Control": "no-store"})
 
@@ -660,6 +667,7 @@ def audit_page(request: Request, db: Session = Depends(get_db), user: User = Dep
 def health_page(request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)):
     st = request.app.state
     sched = st.scheduler
+    summary = sched.org_summaries.get(request.state.org_id) if sched else None
     channels = repo.list_channels(db)
     last = repo.channel_last_alerts(db)
     return render(
@@ -668,7 +676,7 @@ def health_page(request: Request, db: Session = Depends(get_db), user: User = De
         "Health",
         "settings",
         last_run=sched.last_run_at if sched else None,
-        summary=sched.last_summary if sched else None,
+        summary=summary,
         interval=int(sched.interval) if sched else 0,
         scheduler_on=sched is not None,
         channel_rows=[{"channel": ch, "last": last.get(ch.id)} for ch in channels],
@@ -826,9 +834,10 @@ def twofa_disable(
 def twofa_admin_reset(
     user_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)
 ):
-    target = repo.get_user(db, user_id)
+    target = repo.get_member(db, user_id)
     if target is None:
         raise AppError(404, "User not found", "That user does not exist.")
+    require_own_account(db, target)
     repo.set_totp(db, target, "", False)
     repo.set_recovery_hashes(db, target.id, [])
     audit(db, user, "2fa.reset", target.username)
@@ -907,11 +916,10 @@ def login_2fa_submit(
     for k in keys:
         st.limiter.reset(k)
     repo.end_pending_2fa(db, hashed)
-    audit(db, user, "login.recovery_code" if used_recovery else "login")
     db.commit()
     resp = redirect(request, "/")
     clear_cookie(resp, TWOFA_COOKIE)
-    start_session(request, db, user, resp)
+    start_session(request, db, user, resp, "login.recovery_code" if used_recovery else "login")
     return resp
 
 

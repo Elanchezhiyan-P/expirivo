@@ -8,6 +8,19 @@ Usernames and emails are stored in plaintext because they are used for lookup. P
 
 Backups: use `pg_dump` for a consistent snapshot. Back up the master key separately from the database; the two together unlock saved secrets.
 
+## Organisations
+
+Every item, channel, target, token, setting and audit entry belongs to one organisation. The application filters each query to the signed-in organisation, and PostgreSQL row level security enforces the same rule in the database.
+
+Row level security does not bind a superuser or a role with `BYPASSRLS`, and the Docker Compose example connects as one. When you host more than one organisation, create an ordinary role that owns the database and connect as that:
+
+```sql
+CREATE ROLE expirivo_app LOGIN PASSWORD 'a long random password' NOSUPERUSER NOBYPASSRLS;
+CREATE DATABASE expirivo OWNER expirivo_app;
+```
+
+Expirivo logs a warning at startup when its role bypasses row level security. See [adr/0011-organisations.md](adr/0011-organisations.md).
+
 ## Passwords
 
 Argon2id with a unique random 16-byte salt per user, `m=47104 KiB, t=2, p=1` (above the OWASP baseline of 19 MiB, t=2, p=1), stored in the standard `$argon2id$v=19$m=...,t=...,p=...$salt$hash` format. Hashes are upgraded automatically at the next successful login when the parameters change. At most two hashes run at once, which bounds peak memory to about 92 MiB during login bursts. Passwords are 12 to 128 characters.
@@ -20,7 +33,7 @@ Session tokens are 32 random bytes; only their SHA-256 hash is stored. The cooki
 
 Every state-changing request (including HTMX requests) must carry a CSRF token that equals the CSRF cookie, either as the `csrf_token` form field or the `X-CSRF-Token` header (set globally by HTMX from the page). Requests with `Sec-Fetch-Site: cross-site` or a foreign `Origin` are rejected even with a valid token.
 
-The Content Security Policy is `default-src 'none'; script-src 'self'; style-src 'self'; ...`. There are no inline scripts or styles, and HTMX is configured with `allowEval: false`. All template output is escaped by `html/template`.
+The Content Security Policy is `default-src 'none'; script-src 'self'; style-src 'self'; ...`. There are no inline scripts or styles, and HTMX is configured with `allowEval: false`. All template output is escaped by Jinja2.
 
 ## Secrets saved in the UI
 
@@ -50,7 +63,7 @@ Webhook channels make HTTP requests to a URL chosen by an administrator. That is
 - Set `EXPIRIVO_ALLOW_PRIVATE_TARGETS=true` only if you deliberately post to internal services, and then restrict egress at the network level.
 - Error messages never include the webhook URL.
 
-The TLS probe also makes outbound connections to hosts that administrators enter. It is admin-only and uses the same address guard (`internal/netguard`), including for IP literals and DNS names that resolve to private addresses. RDAP lookups only reach servers named by the IANA bootstrap file and use the guard as well. Microsoft Graph and login endpoints are fixed hosts. The OIDC issuer is operator configuration, not user input.
+The TLS probe also makes outbound connections to hosts that administrators enter. It is admin-only and uses the same address guard (`expirivo/netguard.py`), including for IP literals and DNS names that resolve to private addresses. RDAP lookups only reach servers named by the IANA bootstrap file and use the guard as well. Microsoft Graph and login endpoints are fixed hosts. The OIDC issuer is operator configuration, not user input.
 
 The TLS probe deliberately does not verify the certificate chain (it reads the expiry date of whatever is presented), so a probe result says nothing about trust.
 

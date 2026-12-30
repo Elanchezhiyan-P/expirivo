@@ -57,8 +57,18 @@ def make_engine(url: str, *, schema: str | None = None) -> Engine:
     return engine
 
 
-def make_session_factory(engine: Engine) -> sessionmaker[Session]:
-    return sessionmaker(engine, expire_on_commit=False, autoflush=False)
+def make_session_factory(engine: Engine, *, org_id: int | None = None) -> sessionmaker[Session]:
+    """``org_id`` scopes new sessions to one organisation (used by tests); callers normally set the scope."""
+    info = {} if org_id is None else {"org_id": org_id}
+    return sessionmaker(engine, expire_on_commit=False, autoflush=False, info=info)
+
+
+def bypasses_row_security(engine: Engine) -> bool:
+    """True when the PostgreSQL role ignores row level security (a superuser or BYPASSRLS)."""
+    if engine.dialect.name != "postgresql":
+        return False
+    with engine.connect() as conn:
+        return bool(conn.scalar(text("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")))
 
 
 @contextmanager
@@ -113,10 +123,24 @@ def run_lock(engine: Engine, wait: float = 0.0):
                 conn.invalidate()
 
 
-def migrate(engine: Engine) -> None:
-    """Apply all migrations (embedded in the package) to the engine's database."""
+def migrate(engine: Engine, revision: str = "head") -> None:
+    """Apply the migrations embedded in the package, by default all of them."""
     cfg = AlembicConfig()
     cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
-    with engine.begin() as conn:
-        cfg.attributes["connection"] = conn
-        command.upgrade(cfg, "head")
+    sqlite = engine.dialect.name == "sqlite"
+    with engine.connect() as conn:
+        if sqlite:
+            # Changing a table means rebuilding it in SQLite, and dropping the old copy would delete
+            # every row that refers to it. The setting only takes effect outside a transaction.
+            conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            conn.commit()
+        try:
+            with conn.begin():
+                if conn.dialect.name == "postgresql":  # data migrations work across organisations
+                    conn.execute(text("SELECT set_config('app.org_id', '*', true)"))
+                cfg.attributes["connection"] = conn
+                command.upgrade(cfg, revision)
+        finally:
+            if sqlite:
+                conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+                conn.commit()

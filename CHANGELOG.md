@@ -4,6 +4,15 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added
+
+- Organisations: each has its own items, channels, sources, API tokens, calendar link, settings and audit log. Add one with `expirivo create-org "Name" --admin USERNAME`; people who belong to several switch from the menu under their name.
+- PostgreSQL row level security as a second barrier between organisations.
+
+### Changed
+
+- Upgrading moves all existing data into one organisation. It cannot be undone by migrating down: back up first.
+
 ## [0.5.0] - 2026-12-30
 
 ### Fixed
