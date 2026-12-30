@@ -17,7 +17,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from sqlalchemy.orm import Session
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from .. import __version__, repo
+from .. import __version__, demo, repo
 from .. import constants as c
 from ..engine import Status
 from ..models import User
@@ -233,9 +233,15 @@ def optional_user(request: Request, db: Session = Depends(get_db)) -> User | Non
     return user
 
 
-def require_user(request: Request, user: User | None = Depends(optional_user)) -> User:
+def require_user(request: Request, user: User | None = Depends(optional_user), db: Session = Depends(get_db)) -> User:
     if user is None:
         raise RedirectTo("/login")
+    if demo.is_guest(user):
+        if not (request.app.state.cfg.demo and demo.only_sample_data(db)):
+            raise RedirectTo("/login")
+        # Guests share one account: no changes, and no page that lists its sessions or credentials.
+        if request.method not in ("GET", "HEAD") or request.url.path.startswith("/account"):
+            raise AppError(403, "Read-only demo", "The demo can be looked around but not changed.")
     return user
 
 

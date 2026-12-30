@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% block content %}
 {% import "_macros.html" as m %}
-<div class="page-head"><div><h1>Settings</h1><p class="lede">A record of who changed what, newest first.</p></div></div>
+<div class="page-head"><div><h1>Advanced</h1><p class="lede">A record of who changed what, newest first.</p></div></div>
 {{ m.settings_nav("audit") }}
 <section aria-labelledby="h-audit">
   <h2 id="h-audit">Audit log <span class="muted">&middot; {{ total }} entr{{ "ies" if total != 1 else "y" }}</span></h2>

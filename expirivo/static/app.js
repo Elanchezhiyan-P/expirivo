@@ -191,54 +191,6 @@
     if (ev.target.matches && ev.target.matches("[data-select-all]")) { ev.target.select(); }
   });
 
-  // ---- resizable sidebar (wide layout only): drag the edge or use arrow keys ----
-  var handle = document.getElementById("side-resize");
-  if (handle) {
-    var MIN = 180, MAX = 440;
-    var DEFAULT = Math.round(15 * parseFloat(getComputedStyle(document.documentElement).fontSize));
-    var root = document.documentElement;
-    var current = function () {
-      var v = parseInt(getComputedStyle(root).getPropertyValue("--side-w-user"), 10);
-      return v >= MIN && v <= MAX ? v : DEFAULT;
-    };
-    var apply = function (w, save) {
-      w = Math.max(MIN, Math.min(MAX, Math.round(w)));
-      root.style.setProperty("--side-w-user", w + "px");
-      handle.setAttribute("aria-valuenow", String(w));
-      if (save) { try { localStorage.setItem("expirivo-side-w", String(w)); } catch (e) {} }
-    };
-    handle.setAttribute("aria-valuenow", String(current()));
-    handle.addEventListener("pointerdown", function (ev) {
-      ev.preventDefault();
-      handle.setPointerCapture(ev.pointerId);
-      document.body.classList.add("resizing");
-      var move = function (e) { apply(e.clientX, false); };
-      var up = function (e) {
-        handle.removeEventListener("pointermove", move);
-        handle.removeEventListener("pointerup", up);
-        handle.removeEventListener("pointercancel", up);
-        document.body.classList.remove("resizing");
-        apply(e.clientX, true);
-      };
-      handle.addEventListener("pointermove", move);
-      handle.addEventListener("pointerup", up);
-      handle.addEventListener("pointercancel", up);
-    });
-    handle.addEventListener("keydown", function (ev) {
-      var step = ev.shiftKey ? 40 : 16;
-      if (ev.key === "ArrowLeft") { apply(current() - step, true); ev.preventDefault(); }
-      else if (ev.key === "ArrowRight") { apply(current() + step, true); ev.preventDefault(); }
-      else if (ev.key === "Home") { apply(MIN, true); ev.preventDefault(); }
-      else if (ev.key === "End") { apply(MAX, true); ev.preventDefault(); }
-    });
-    handle.addEventListener("dblclick", function () {
-      root.style.removeProperty("--side-w-user");
-      try { localStorage.removeItem("expirivo-side-w"); } catch (e) {}
-      apply(DEFAULT, false);
-      root.style.removeProperty("--side-w-user");
-    });
-  }
-
   var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // ---- command palette: Ctrl/Cmd+K, search items and jump to any page ----
@@ -453,62 +405,56 @@
   }
 
   // ---- item form: show the fields that belong to the chosen type ----
-  var typeBox = document.getElementById("type-fields");
-  if (typeBox) {
-    var applyType = function (radio) {
-      typeBox.querySelectorAll(".tf").forEach(function (fs) {
-        var on = fs.getAttribute("data-for") === radio.value && fs.querySelector(".field");
-        fs.hidden = !on;
-        fs.disabled = !on;
-      });
-      var nameIn = document.getElementById("if-name");
-      if (nameIn && radio.getAttribute("data-hint")) { nameIn.placeholder = radio.getAttribute("data-hint"); }
-      var more = document.querySelector("#item-form details.more");
-      if (more && radio.getAttribute("data-cost")) { more.open = true; }
-    };
-    document.querySelectorAll('#item-form input[name="type"]').forEach(function (r) {
-      r.addEventListener("change", function () { if (r.checked) { applyType(r); } });
+  // Delegated, so it also works for the form loaded into the dialog.
+  document.addEventListener("change", function (ev) {
+    var radio = ev.target;
+    var typeBox = document.getElementById("type-fields");
+    if (!typeBox || !radio || radio.name !== "type" || !radio.checked || !radio.closest("#item-form")) { return; }
+    typeBox.querySelectorAll(".tf").forEach(function (fs) {
+      var on = fs.getAttribute("data-for") === radio.value && fs.querySelector(".field");
+      fs.hidden = !on;
+      fs.disabled = !on;
     });
-  }
+    var sourceHint = document.getElementById("source-hint");
+    if (sourceHint) { sourceHint.hidden = radio.value !== "certificate" && radio.value !== "domain"; }
+    var nameIn = document.getElementById("if-name");
+    if (nameIn && radio.getAttribute("data-hint")) { nameIn.placeholder = radio.getAttribute("data-hint"); }
+  });
 
   // ---- item form: picking an owner who is a user fills in their email ----
-  var ownerIn = document.getElementById("if-owner");
-  var ownerMail = document.getElementById("if-oemail");
-  var people = document.getElementById("owner-people");
-  if (ownerIn && ownerMail && people) {
-    var filled = ownerMail.value;
-    var match = function () {
-      var key = ownerIn.value.trim().toLowerCase().replace(/\s+/g, " ");
-      if (!key) { return ""; }
-      var dotted = key.replace(/ /g, ".");
-      var found = "";
-      people.querySelectorAll("li").forEach(function (li) {
-        var name = li.getAttribute("data-name").toLowerCase();
-        var mail = li.getAttribute("data-email").toLowerCase();
-        if (!found && (key === name || key === mail || dotted === name || dotted === mail.split("@")[0])) { found = li.getAttribute("data-email"); }
-      });
-      return found;
-    };
-    ownerIn.addEventListener("input", function () {
-      var m = match();
-      if (m && (ownerMail.value === "" || ownerMail.value === filled)) { ownerMail.value = m; filled = m; }
+  // Delegated, so it also works for the form loaded into the dialog.
+  function ownerEmail(people, owner) {
+    var key = owner.trim().toLowerCase().replace(/\s+/g, " ");
+    if (!key) { return ""; }
+    var dotted = key.replace(/ /g, ".");
+    // as on the server: username or email first, then a name only one person has
+    var exact = "";
+    var named = [];
+    people.querySelectorAll("li").forEach(function (li) {
+      var user = li.getAttribute("data-user").toLowerCase();
+      var mail = li.getAttribute("data-email").toLowerCase();
+      if (!exact && (key === user || key === mail || dotted === user || dotted === mail.split("@")[0])) { exact = li.getAttribute("data-email"); }
+      if (key === li.getAttribute("data-name").toLowerCase()) { named.push(li.getAttribute("data-email")); }
     });
+    return exact || (named.length === 1 ? named[0] : "");
   }
-
-  // ---- home screen: Cards, Briefing, Heatmap or Radar (a cookie, so the server renders the right one) ----
-  function setHome(v) {
-    document.cookie = "expirivo_home=" + encodeURIComponent(v) + "; path=/; max-age=31536000; samesite=lax";
-  }
-  document.addEventListener("click", function (ev) {
-    var b = ev.target && ev.target.closest ? ev.target.closest("[data-home]") : null;
-    if (b) { setHome(b.getAttribute("data-home")); window.location.reload(); }
+  document.addEventListener("input", function (ev) {
+    var t = ev.target;
+    if (!t || t.id !== "if-owner") { return; }
+    var mail = document.getElementById("if-oemail");
+    var people = document.getElementById("owner-people");
+    if (!mail || !people) { return; }
+    // only an address this code filled in, or the one the form opened with, is replaced
+    var filled = mail.getAttribute("data-filled");
+    if (mail.value !== "" && mail.value !== (filled === null ? mail.defaultValue : filled)) { return; }
+    var found = ownerEmail(people, t.value);
+    if (found) {
+      mail.value = found;
+      mail.setAttribute("data-filled", found);
+    } else if (filled && mail.value === filled) {
+      mail.value = "";
+    }
   });
-  var homeSel = document.getElementById("home-select");
-  if (homeSel) {
-    var hm = document.cookie.match(/(?:^|; )expirivo_home=([a-z]+)/);
-    homeSel.value = hm ? hm[1] : "cards";
-    homeSel.addEventListener("change", function () { setHome(homeSel.value); });
-  }
 
   // ---- a select marked data-autosubmit saves as soon as it changes ----
   document.addEventListener("change", function (ev) {
@@ -529,28 +475,16 @@
     t.setAttribute("aria-label", show ? "Hide password" : "Show password");
   });
 
-  // ---- appearance: choose a style (kept in this browser) ----
-  var skin = document.getElementById("skin-select");
-  if (skin) {
-    var cur = document.documentElement.getAttribute("data-skin");
-    skin.value = Array.prototype.some.call(skin.options, function (o) { return o.value === cur; }) ? cur : "vault";
-    skin.addEventListener("change", function () {
-      var custom = skin.value !== "vault";
-      if (custom) { document.documentElement.setAttribute("data-skin", skin.value); } else { document.documentElement.removeAttribute("data-skin"); }
-      try { if (custom) { localStorage.setItem("expirivo-skin", skin.value); } else { localStorage.removeItem("expirivo-skin"); } } catch (e) {}
+  // ---- appearance: automatic, light or dark (kept in this browser) ----
+  var themeSel = document.getElementById("theme-select");
+  if (themeSel) {
+    themeSel.value = document.documentElement.getAttribute("data-theme") || "";
+    themeSel.addEventListener("change", function () {
+      var root = document.documentElement;
+      if (themeSel.value) { root.setAttribute("data-theme", themeSel.value); } else { root.removeAttribute("data-theme"); }
+      try { if (themeSel.value) { localStorage.setItem("expirivo-theme", themeSel.value); } else { localStorage.removeItem("expirivo-theme"); } } catch (e) {}
     });
   }
-
-  // ---- appearance: text size (kept in this browser) ----
-  var root = document.documentElement;
-  document.querySelectorAll("select[data-pref]").forEach(function (sel) {
-    var name = sel.getAttribute("data-pref");
-    sel.value = root.getAttribute("data-" + name) || "";
-    sel.addEventListener("change", function () {
-      if (sel.value) { root.setAttribute("data-" + name, sel.value); } else { root.removeAttribute("data-" + name); }
-      try { if (sel.value) { localStorage.setItem("expirivo-" + name, sel.value); } else { localStorage.removeItem("expirivo-" + name); } } catch (e) {}
-    });
-  });
 
   // ---- items: remember the List or Board choice in this browser ----
   document.querySelectorAll(".view-switch a").forEach(function (a) {
@@ -646,4 +580,110 @@
       if (q) { ev.preventDefault(); q.focus(); } else if (document.querySelector('a[href="/items"]')) { ev.preventDefault(); window.location.href = "/items"; }
     }
   });
+
+  // ---- live password checks: the rules for a new password, and whether the confirmation matches ----
+  // The same rules as validate_account on the server, which has the final say.
+  var PW_RULES = {
+    length: function (v) { var n = Array.from(v).length; return n >= 12 && n <= 128; },
+    lower: function (v) { return /\p{Ll}/u.test(v); },
+    upper: function (v) { return /\p{Lu}/u.test(v); },
+    number: function (v) { return /\p{Nd}/u.test(v); },
+    symbol: function (v) { return /[^\p{L}\p{N}\s]/u.test(v); }
+  };
+  function checkRules(input) {
+    document.querySelectorAll(input.getAttribute("data-pw-rules") + " [data-rule]").forEach(function (li) {
+      var ok = PW_RULES[li.getAttribute("data-rule")](input.value);
+      li.classList.toggle("is-ok", ok);
+      li.classList.toggle("is-bad", !ok && input.value !== "");
+      li.querySelector(".pw-state").textContent = ok ? " (done)" : " (needed)";
+    });
+  }
+  function checkMatch(input) {
+    var el = document.querySelector(input.getAttribute("data-pw-status"));
+    var other = document.querySelector(input.getAttribute("data-pw-match"));
+    if (!el || !other) { return; }
+    var same = input.value === other.value;
+    el.textContent = input.value ? (same ? "Passwords match" : "Passwords do not match") : "";
+    el.classList.toggle("is-ok", !!input.value && same);
+    el.classList.toggle("is-bad", !!input.value && !same);
+  }
+  document.addEventListener("input", function (ev) {
+    var t = ev.target;
+    if (!t || !t.hasAttribute || !(t.hasAttribute("data-pw-rules") || t.hasAttribute("data-pw-match"))) { return; }
+    // The server's error is about the previous attempt.
+    var field = t.closest(".field");
+    if (field) {
+      field.classList.remove("has-error");
+      var old = field.querySelector(".field-error");
+      if (old) { old.remove(); }
+    }
+    if (t.hasAttribute("data-pw-match")) { checkMatch(t); return; }
+    checkRules(t);
+    if (t.id) {
+      document.querySelectorAll('[data-pw-match="#' + t.id + '"]').forEach(checkMatch);
+    }
+  });
+
+  // ---- live email check: the server repeats every rule and has the final say ----
+  function emailProblem(input, value) {
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s.]{2,}$/.test(value)) { return "Enter a complete email address, like name@company.com"; }
+    var domain = value.slice(value.lastIndexOf("@") + 1).toLowerCase();
+    var blocked = (input.getAttribute("data-blocked") || "").split(" ").filter(Boolean);
+    // the address an account already has is left alone, as on the server
+    if (value.toLowerCase() === input.defaultValue.trim().toLowerCase() && input.hasAttribute("data-saved")) { return ""; }
+    var disposable = blocked.some(function (d) { return domain === d || domain.endsWith("." + d); });
+    return disposable ? "Temporary email addresses are not accepted. Use your work or personal address." : "";
+  }
+  function checkEmail(input) {
+    var el = document.querySelector(input.getAttribute("data-email-status"));
+    if (!el || input.readOnly) { return; }
+    var value = input.value.trim();
+    if (!el.hasAttribute("data-initial")) { el.setAttribute("data-initial", el.textContent); }
+    var problem = value ? emailProblem(input, value) : "";
+    el.textContent = value ? problem || "Email looks good" : el.getAttribute("data-initial");
+    el.classList.toggle("is-bad", !!problem);
+    el.classList.toggle("is-ok", !!value && !problem);
+    var field = input.closest(".field");
+    if (field) {
+      field.classList.remove("has-error");
+      var old = field.querySelector(".field-error");
+      if (old) { old.remove(); }
+    }
+  }
+  document.addEventListener("input", function (ev) {
+    var t = ev.target;
+    if (t && t.hasAttribute && t.hasAttribute("data-email-status")) { checkEmail(t); }
+  });
+
+  // ---- forms marked data-gate: the button waits until there is something valid to send ----
+  // data-gate="changed" also waits for an edit. Without JavaScript the buttons stay usable.
+  function formReady(form) {
+    var inputs = Array.from(form.querySelectorAll("input:not([type=hidden])"));
+    var valid = inputs.every(function (i) {
+      if (i.required && !i.value.trim()) { return false; }
+      if (i.hasAttribute("data-pw-rules")) {
+        return Object.keys(PW_RULES).every(function (rule) { return PW_RULES[rule](i.value); });
+      }
+      var other = i.getAttribute("data-pw-match");
+      if (other) { return i.value === document.querySelector(other).value; }
+      return !(i.hasAttribute("data-email-status") && !i.readOnly && emailProblem(i, i.value.trim()));
+    });
+    if (!valid) { return false; }
+    var picked = Array.from(form.querySelectorAll("select option")).some(function (o) {
+      var list = o.parentNode;
+      var initial = list.querySelector("option[selected]") || list.options[0];
+      return o.selected && o !== initial;
+    });
+    return form.getAttribute("data-gate") !== "changed" || picked || inputs.some(function (i) { return i.value !== i.defaultValue; });
+  }
+  function gate(form) {
+    form.querySelectorAll("button[type=submit]").forEach(function (b) { b.disabled = !formReady(form); });
+  }
+  ["input", "change"].forEach(function (type) {
+    document.addEventListener(type, function (ev) {
+      var form = ev.target && ev.target.closest && ev.target.closest("form[data-gate]");
+      if (form) { gate(form); }
+    });
+  });
+  document.querySelectorAll("form[data-gate]").forEach(gate);
 })();

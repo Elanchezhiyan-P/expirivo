@@ -28,7 +28,8 @@ def test_probes_page_validation_create_and_admin_only(admin):
     listing = admin.get("/settings/probes").text
     assert "example.com:443" in listing and "not yet" in listing  # stored lower-cased, not probed yet
 
-    admin.post("/settings/users", {"username": "bob", "role": "user", "password": PASSWORD, "confirm": PASSWORD})
+    bob_form = {"first_name": "Bob", "username": "bob", "email": "bob@gmail.com", "role": "user"}
+    admin.post("/settings/users", {**bob_form, "password": PASSWORD, "confirm": PASSWORD})
     bob = admin.new_browser()
     bob.get("/login")
     bob.post("/login", {"username": "bob", "password": PASSWORD})

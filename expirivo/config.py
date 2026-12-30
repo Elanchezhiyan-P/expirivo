@@ -63,6 +63,7 @@ class Config:
     log_format: str = "text"
     trust_proxy: bool = False
     allow_private_targets: bool = False
+    demo: bool = False  # offer read-only guest access with sample data
     base_url: str = ""
     inventory_file: str = ""
     tls_cert: str = ""
@@ -106,6 +107,7 @@ _YAML_KEYS = {
     "log_format",
     "trust_proxy",
     "allow_private_targets",
+    "demo",
     "base_url",
     "inventory_file",
     "tls_cert",
@@ -145,6 +147,7 @@ _ENV_BOOL = {
     "EXPIRIVO_TRUST_PROXY": "trust_proxy",
     "EXPIRIVO_ALLOW_PRIVATE_TARGETS": "allow_private_targets",
     "EXPIRIVO_OIDC_AUTO_CREATE": "oidc_auto_create",
+    "EXPIRIVO_DEMO": "demo",
 }
 
 

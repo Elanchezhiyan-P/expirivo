@@ -48,11 +48,18 @@ def test_token_creation_is_admin_only_and_validated(admin):
     assert r.status_code == 422 and "Enter a name" in r.text and "Choose a scope" in r.text
     admin.post(
         "/settings/users",
-        {"username": "bob", "role": "user", "password": "correct horse battery", "confirm": "correct horse battery"},
+        {
+            "username": "bob",
+            "first_name": "Bob",
+            "email": "bob@gmail.com",
+            "role": "user",
+            "password": "Correct horse battery 1!",
+            "confirm": "Correct horse battery 1!",
+        },
     )
     bob = admin.new_browser()
     bob.get("/login")
-    bob.post("/login", {"username": "bob", "password": "correct horse battery"})
+    bob.post("/login", {"username": "bob", "password": "Correct horse battery 1!"})
     assert bob.get("/settings/tokens").status_code == 403
     assert bob.post("/settings/tokens", {"name": "x", "scope": "write"}).status_code == 403
 

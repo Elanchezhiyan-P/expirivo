@@ -55,7 +55,7 @@ curl -X PUT -H "Authorization: Bearer exp_..." -H "Content-Type: application/jso
        "expires_on":"2027-03-01","renewal_link":"https://vault.example.com/rotate","thresholds":[60,14,3]}'
 ```
 
-Fields: `name` and `type` and `expires_on` (YYYY-MM-DD) are required; `owner`, `tags`, `notes`, `renewal_link`, `thresholds` are optional. Types: `certificate`, `domain`, `api_key`, `client_secret`, `license`, `subscription`, `contract`, `other`. Unknown fields are rejected, and the body is limited to 64 KiB. Changing `expires_on` resets that item's alerts, exactly like editing it in the UI.
+Fields: `name` and `type` and `expires_on` (YYYY-MM-DD) are required; `owner`, `tags`, `notes`, `renewal_link`, `thresholds` are optional. Types: `certificate`, `domain`, `api_key`, `client_secret`, `ssh_key`, `license`, `subscription`, `contract`, `other`. Unknown fields are rejected, and the body is limited to 64 KiB. Changing `expires_on` resets that item's alerts, exactly like editing it in the UI.
 
 Never put secret values in any field. Expirivo tracks metadata only.
 

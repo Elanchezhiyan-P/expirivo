@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from . import constants as c
 from . import notify, repo
+from .db import RunLockedError, run_lock
 from .engine import Result, Status, effective_thresholds, evaluate
 from .models import Item
 from .secretbox import Box
@@ -184,7 +185,12 @@ class Scheduler:
 
     # -- evaluation -------------------------------------------------------
 
-    def run_once(self) -> Summary:
+    def run_once(self, lock_wait: float = 0.0) -> Summary:
+        """Evaluate everything once. Raises RunLockedError if another runner holds the database."""
+        with run_lock(self.factory.kw["bind"], lock_wait):
+            return self._evaluate()
+
+    def _evaluate(self) -> Summary:
         s = Summary(source_errors=self.refresh(self.force_sources))
         with self.factory() as db:
             items = repo.all_items(db)
@@ -304,6 +310,8 @@ class Scheduler:
                 repo.purge_expired_sessions(db)
                 repo.purge_pending_2fa(db, self.clock().timestamp())
                 db.commit()
+        except RunLockedError as e:
+            log.info("evaluation skipped: %s", e)
         except Exception:
             log.exception("evaluation failed")
 

@@ -2,26 +2,32 @@
 <aside class="auth-art" aria-label="About Expirivo">
   <a class="auth-logo" href="/">{{ m.logo() }}<span>Expirivo</span></a>
   <div class="art-copy">
-    <h2>Know before it expires.</h2>
+    <h2>Know before it <span>expires.</span></h2>
     <p>One calm place for every certificate, domain, key and contract. The right person gets an alert in time.</p>
   </div>
   <div class="art-stage" aria-hidden="true">
-    <div class="art-card art-ring">
-      <svg viewBox="0 0 100 100" width="132" height="132">
+    <div class="art-window">
+      <div class="art-head"><strong>Expiring soon</strong></div>
+      <div class="art-stats">
+        <div class="s-bad"><b>1</b><span>Expired</span></div>
+        <div class="s-soon"><b>3</b><span>In 7 days</span></div>
+        <div class="s-warn"><b>5</b><span>In 30 days</span></div>
+        <div class="s-ok"><b>24</b><span>Healthy</span></div>
+      </div>
+      <div class="art-row"><span class="art-date a-bad"><i>JAN</i>03</span><span class="art-name">example.com<em>Domain</em></span><span class="art-pill a-bad">4 days</span></div>
+      <div class="art-row"><span class="art-date a-soon"><i>JAN</i>11</span><span class="art-name">*.example.com<em>TLS certificate</em></span><span class="art-pill a-soon">12 days</span></div>
+      <div class="art-row"><span class="art-date a-warn"><i>JAN</i>26</span><span class="art-name">Payments API key<em>Finance team</em></span><span class="art-pill a-warn">27 days</span></div>
+      <div class="art-row"><span class="art-date a-ok"><i>MAR</i>26</span><span class="art-name">Office lease<em>Contract</em></span><span class="art-pill a-ok">Healthy</span></div>
+    </div>
+    <div class="art-float art-ring">
+      <svg viewBox="0 0 100 100" width="104" height="104">
         <defs><linearGradient id="ringg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffa94d"/><stop offset="1" stop-color="#f0489b"/></linearGradient></defs>
-        <circle cx="50" cy="50" r="42" fill="none" stroke="#e7ebf5" stroke-width="9"/>
-        <circle cx="50" cy="50" r="42" fill="none" stroke="url(#ringg)" stroke-width="9" stroke-linecap="round" stroke-dasharray="190 264" transform="rotate(-90 50 50)"/>
-        <text x="50" y="52" text-anchor="middle" font-size="26" font-weight="800" fill="#1c2733">12</text>
+        <circle cx="50" cy="50" r="42" fill="none" stroke="#e7ebf5" stroke-width="8"/>
+        <circle cx="50" cy="50" r="42" fill="none" stroke="url(#ringg)" stroke-width="8" stroke-linecap="round" stroke-dasharray="190 264" transform="rotate(-90 50 50)"/>
+        <text x="50" y="53" text-anchor="middle" font-size="27" font-weight="800" fill="#1c2733">12</text>
         <text x="50" y="68" text-anchor="middle" font-size="9" font-weight="600" fill="#5d6b7d">days left</text>
       </svg>
     </div>
-    <div class="art-card art-tile t-bad"><b>1</b><span>Expired</span></div>
-    <div class="art-card art-tile t-soon"><b>3</b><span>Due in 7 days</span></div>
-    <div class="art-card art-tile t-warn"><b>5</b><span>Due in 30 days</span></div>
-    <div class="art-card art-tile t-ok"><b>24</b><span>Healthy</span></div>
-    <div class="art-card art-list">
-      <div class="art-row"><span class="art-date a-soon"><i>DEC</i>16</span><span class="art-name">example.com<em>Domain</em></span><span class="art-pill a-soon">4 days</span></div>
-      <div class="art-row"><span class="art-date a-ok"><i>JAN</i>21</span><span class="art-name">Stripe API key<em>Payments team</em></span><span class="art-pill a-ok">Healthy</span></div>
-    </div>
+    <div class="art-float art-toast"><i></i><span><strong>Alert sent</strong>Finance team, 30 days ahead</span></div>
   </div>
 </aside>

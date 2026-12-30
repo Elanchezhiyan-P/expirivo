@@ -1,8 +1,9 @@
 """WSGI entry point for hosts that run Python apps through WSGI (for example cPanel with Passenger).
 
 Point the host at ``application``. The scheduler runs in a background thread of each worker
-process; the alert records are unique per item, threshold, expiry date and channel, so several
-workers never send an alert twice.
+process. With PostgreSQL an advisory lock lets only one of them (or a ``check`` run) evaluate at a
+time, so they do not send the same alert. With SQLite the lock covers a single process only, so
+run one worker (see docs/adr/0010-single-runner-lock.md).
 """
 
 from a2wsgi import ASGIMiddleware

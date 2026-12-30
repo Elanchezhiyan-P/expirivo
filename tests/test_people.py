@@ -301,7 +301,15 @@ def test_admin_can_set_the_viewer_role(b, factory):
     assert b.post(f"/settings/users/{uid}/role", {"role": "boss"}).status_code == 400
     assert "Viewer (read only)" in b.get("/settings/users").text
     created = b.post(
-        "/settings/users", {"username": "dave", "role": "viewer", "password": PASSWORD, "confirm": PASSWORD}
+        "/settings/users",
+        {
+            "first_name": "Dave",
+            "username": "dave",
+            "email": "dave@gmail.com",
+            "role": "viewer",
+            "password": PASSWORD,
+            "confirm": PASSWORD,
+        },
     )
     assert created.status_code == 303
     assert re.search(r"Viewer", b.get("/settings/users").text)
@@ -347,21 +355,34 @@ def test_calendar_is_open_to_viewers_without_edit_buttons(b, factory):
     assert "visible" in page and f"/items/{iid}/renew" not in page
 
 
-def test_bento_home_has_the_new_tiles(b):
-    make_item(b, name="soon", expiry_date="2026-06-17")
-    page = b.get("/").text
-    for marker in ("bt-hero", "bt-health", "bt-attn", "Needs attention", "donut", "Next to expire"):
-        assert marker in page
-    assert "/schedule" in page and "view=board" in page
-
-
-def test_home_strip_and_owner_cards(b):
-    make_item(b, name="this month", expiry_date="2026-06-16", owner="Dana")
-    make_item(b, name="far away", expiry_date="2027-03-01", owner="Dana")
+def test_home_lists_what_needs_attention(b):
+    make_item(b, name="overdue one", expiry_date="2026-06-01")
+    make_item(b, name="this week", expiry_date="2026-06-16", owner="Dana")
+    make_item(b, name="far away", expiry_date="2027-03-01")
     page = b.get("/").text  # the test clock is 2026-06-15
-    assert "bt-strip" in page and "Next 14 days" in page and "Who owns what" in page and "Dana" in page
-    assert "/schedule?m=2026-06&amp;d=2026-06-16" in page or "/schedule?m=2026-06&d=2026-06-16" in page
-    assert "focus-grid" not in page
+    attention = page.split('class="attn-rows"')[1].split("</ul>")[0]
+    assert attention.index("overdue one") < attention.index("this week") and "far away" not in attention
+    assert "Dana" in attention and "env-filter" not in page
+
+
+def test_home_filters_by_environment(b):
+    make_item(b, name="live key", expiry_date="2026-06-16", attr_environment="Production")
+    make_item(b, name="test key", expiry_date="2026-06-16", attr_environment="Staging")
+    page = b.get("/?env=Staging").text
+    assert "env-filter" in page and "test key" in page and "live key" not in page
+    assert "live key" in b.get("/?env=nonsense").text
+
+
+def test_ssh_key_items_keep_where_they_live(b, factory):
+    iid = make_item(b, name="deploy key", type="ssh_key", attr_server="build-01", attr_location="Kubernetes")
+    with factory() as db:
+        assert repo.get_item(db, iid).attrs == {"server": "build-01", "location": "Kubernetes"}
+    assert "Kubernetes" in b.get(f"/items/{iid}").text
+
+
+def test_sources_page_is_for_administrators(b):
+    page = b.get("/sources").text
+    assert "TLS certificates" in page and "Self-hosted" in page
 
 
 def test_empty_home_renders(b):
@@ -451,47 +472,27 @@ def test_choice_fields_reject_unknown_values(b):
     assert r.status_code == 422 and "Choose one of" in r.text
 
 
-def test_cost_types_open_the_cost_fields(b):
-    sub = b.htmx("GET", "/items/new").text
-    assert 'data-cost="1"' in sub
+def test_owner_is_on_the_main_form_and_cost_is_optional(b):
+    main, more = b.get("/items/new").text.split('<details class="more"')
+    assert 'name="cost"' in more and 'name="currency"' in more
+    for name in ("owner", "owner_email"):
+        assert f'name="{name}"' in main
 
 
-# ------------------------------------------------ home screens: briefing, heatmap, radar
-
-
-def _home(b, layout):
-    b.c.cookies.set("expirivo_home", layout)
-    return b.get("/").text
-
-
-def test_home_layouts_all_render(b):
-    make_item(b, name="overdue one", expiry_date="2026-06-01")
-    make_item(b, name="this week", expiry_date="2026-06-18", owner="Dana")
-    make_item(b, name="this month", expiry_date="2026-07-01")
-    make_item(b, name="far away", expiry_date="2027-03-01")
-    cards = _home(b, "cards")
-    assert "bt-strip" in cards and 'data-home="radar"' in cards
-    brief = _home(b, "briefing")
-    assert "Needs you now" in brief and "Coming up this month" in brief and "Further out" in brief
-    assert brief.index("overdue one") < brief.index("this week") < brief.index("this month") < brief.index("far away")
-    assert "expired <strong>14 days ago</strong>" in brief and "expires in <strong>3 days</strong>" in brief
-    heat = _home(b, "heatmap")
-    assert 'class="hm"' in heat and heat.count("hm-cell") >= 371 and "this week" in heat
-    assert "/schedule?m=2026-06&amp;d=2026-06-18" in heat
-    radar = _home(b, "radar")
-    assert 'class="radar"' in radar and radar.count("rd-dot") >= 4 and "Urgency radar" in radar
-    b.c.cookies.set("expirivo_home", "unknown")
-    assert "bt-hero" in b.get("/").text  # an unknown value falls back to Cards
-
-
-def test_every_home_layout_handles_an_empty_database(b):
-    for layout in ("cards", "briefing", "heatmap", "radar"):
-        assert "Nothing is being tracked yet" in _home(b, layout)
-
-
-def test_heatmap_levels_follow_how_many_items_share_a_day(b):
-    for i in range(5):
-        make_item(b, name=f"same day {i}", expiry_date="2026-06-20")
-    make_item(b, name="alone", expiry_date="2026-06-22")
-    heat = _home(b, "heatmap")
-    assert "hm-l4" in heat and "hm-l1" in heat
+def test_owner_by_name_and_default_currency(factory):
+    b = Browser(factory)
+    b.setup_and_login("admin")
+    saved = b.post(
+        "/account/profile", {"email": "admin@gmail.com", "first_name": "Asha", "last_name": "Kumar", "currency": "inr"}
+    )
+    assert saved.status_code == 303
+    form = b.get("/items/new").text
+    assert 'value="Asha Kumar" label="You"' in form and 'value="INR" selected' in form
+    free = make_item(b, name="no cost", owner="asha kumar", currency="INR")
+    paid = make_item(b, name="with cost", cost="100", currency="INR")
+    with factory() as db:
+        assert repo.get_item(db, free).owner_email == "admin@gmail.com"
+        assert repo.get_item(db, free).currency == ""  # the offered default is not stored on its own
+        assert repo.get_item(db, paid).currency == "INR"
+    assert "no cost" in b.get("/items?mine=1").text
+    assert b.post("/account/profile", {"email": "admin@gmail.com", "currency": "rupees"}).status_code == 422

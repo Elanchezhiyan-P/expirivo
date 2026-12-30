@@ -5,6 +5,9 @@
 #      docker compose run --rm expirivo genkey > master.key
 # 2. Create a .env next to this file with POSTGRES_PASSWORD=<a long random value>
 # 3. docker compose up -d
+#
+# "latest" moves with each release and migrations run at startup: back up first
+# (docs/backup.md), or pin a version such as :0.5.0.
 services:
   db:
     image: postgres:17
@@ -21,7 +24,8 @@ services:
       retries: 10
 
   expirivo:
-    build: .
+    image: ghcr.io/elanchezhiyan-p/expirivo:latest
+    # build: .  # to build from source instead, use this in place of "image"
     restart: unless-stopped
     depends_on:
       db:

@@ -56,7 +56,7 @@ protected = [Depends(csrf_protect)]
 
 TWOFA_COOKIE = "__Host-expirivo_2fa"
 TWOFA_TTL = 300
-FEED_KEY = "feed_token"
+FEED_KEY = c.SETTING_FEED_TOKEN
 IMPORT_MAX_BYTES = 1_000_000
 IMPORT_MAX_ROWS = 2000
 IMPORT_COLUMNS = [
@@ -406,7 +406,7 @@ def bulk_items(
     elif action == "archive":
         items = [i for i in items if not i.archived]
     if action == "owner":
-        owner = " ".join(owner.split())[:120]
+        owner = " ".join(owner.split())[:100]  # the column holds 100
     for item in items:
         if action == "delete":
             audit(db, user, "item.delete", item.name, "bulk")

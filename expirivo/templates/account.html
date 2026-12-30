@@ -3,70 +3,54 @@
 {% import "_macros.html" as m %}
 <div class="page-head">
   <div>
-    <h1>Account</h1>
-    <p class="lede">Signed in as <strong>{{ user.username }}</strong> &middot; {% if user.is_admin %}Administrator{% else %}User{% endif %}</p>
+    <h1>Your settings</h1>
+    <p class="lede">Signed in as <strong>{{ user.display_name }}</strong> &middot; {% if user.is_admin %}Administrator{% else %}User{% endif %}</p>
   </div>
 </div>
 
 <div class="settings-grid">
 <section class="card" aria-labelledby="h-look">
   <h2 id="h-look">Appearance</h2>
-  <p class="muted">Pick how Expirivo looks on this device. The choice is saved in this browser only.</p>
+  <p class="muted">Follows your device unless you choose. Saved in this browser only.</p>
   <div class="field">
-    <label for="skin-select">Style</label>
-    <select id="skin-select">
-      <option value="vault">Vault: calm and professional (default)</option>
-      <option value="sunrise">Sunrise: colourful</option>
-      <option value="ocean">Ocean: fresh teal</option>
-      <option value="forest">Forest: natural green</option>
-      <option value="grape">Grape: soft violet</option>
-      <option value="rose">Rose: warm pink</option>
-      <option value="ember">Ember: warm orange</option>
-      <option value="graphite">Graphite: neutral grey</option>
-    </select>
-  </div>
-  <div class="field">
-    <label for="home-select">Home screen</label>
-    <select id="home-select">
-      <option value="cards">Cards: tiles and a 14-day strip</option>
-      <option value="briefing">Briefing: what needs you, in plain words</option>
-      <option value="heatmap">Heatmap: the year ahead, day by day</option>
-      <option value="radar">Radar: urgency as rings</option>
-    </select>
-  </div>
-  <div class="field">
-    <label for="layout-select">Navigation</label>
-    <select id="layout-select" data-pref="layout">
-      <option value="">Floating dock (icons with labels)</option>
-      <option value="sidebar">Full sidebar</option>
-    </select>
-  </div>
-  <div class="field">
-    <label for="size-select">Text size</label>
-    <select id="size-select" data-pref="size">
-      <option value="small">Small</option>
-      <option value="">Default</option>
-      <option value="large">Large</option>
+    <label for="theme-select">Theme</label>
+    <select id="theme-select">
+      <option value="">Automatic</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
     </select>
   </div>
 </section>
 
 <section class="card" aria-labelledby="h-profile">
   <h2 id="h-profile">Profile</h2>
-  <form method="post" action="/account/profile" novalidate>
+  <form method="post" action="/account/profile" data-gate="changed" novalidate>
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
-    <div class="field">
-      <label for="a-user">Username</label>
-      <input id="a-user" value="{{ user.username }}" readonly aria-describedby="h-user">
-      <p id="h-user" class="hint">Only an administrator can rename accounts.</p>
+    <div class="name-row">
+        <div class="field{{ ' has-error' if profile_errors.first_name }}">
+          <label for="a-fn">First name</label>
+          <input id="a-fn" name="first_name" value="{{ user.first_name }}" maxlength="64" autocomplete="given-name">
+          {{ m.field_error(profile_errors.first_name) }}
+        </div>
+        <div class="field{{ ' has-error' if profile_errors.last_name }}">
+          <label for="a-ln">Last name</label>
+          <input id="a-ln" name="last_name" value="{{ user.last_name }}" maxlength="64" autocomplete="family-name">
+          {{ m.field_error(profile_errors.last_name) }}
+        </div>
+    </div>
+    <div class="field{{ ' has-error' if profile_errors.currency }}">
+      <label for="a-cur">Default currency</label>
+      {{ m.currency_select("a-cur", user.currency, describedby="h-cur") }}
+      <p id="h-cur" class="hint">Filled in for you on new items.</p>
+      {{ m.field_error(profile_errors.currency) }}
     </div>
     <div class="field{{ ' has-error' if profile_errors.email }}">
       <label for="a-email">Email</label>
-      <input id="a-email" name="email" type="email" value="{{ email_value }}" autocomplete="email"{% if not email_editable %} readonly{% endif %} aria-describedby="h-email e-email">
-      <p id="h-email" class="hint">{% if email_editable %}Optional. Used to identify you, not for alerts: alerts go to the channels in Settings.{% else %}Set by an administrator because it links your account to single sign-on.{% endif %}</p>
+      <input id="a-email" name="email" type="email" value="{{ email_value }}" required autocomplete="email"{% if not email_editable %} readonly{% endif %} aria-describedby="h-email e-email" data-email-status="#h-email" data-blocked="{{ disposable_domains }}" data-saved>
+      <p id="h-email" class="hint">{% if email_editable %}You sign in with it. Alerts go to the channels in Settings.{% else %}Set by an administrator because it links your account to single sign-on.{% endif %}</p>
       <div id="e-email">{{ m.field_error(profile_errors.email) }}</div>
     </div>
-    {% if email_editable %}<button type="submit" class="btn btn-primary">Save profile</button>{% endif %}
+    <button type="submit" class="btn btn-primary">Save profile</button>
   </form>
 </section>
 
@@ -75,7 +59,7 @@
   {% if not has_password %}
   <p class="muted">This account signs in through single sign-on, so there is no local password to change.</p>
   {% else %}
-  <form method="post" action="/account/password" novalidate>
+  <form method="post" action="/account/password" data-gate novalidate>
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <div class="field{{ ' has-error' if password_errors.current_password }}">
       <label for="p-cur">Current password</label>
@@ -84,13 +68,15 @@
     </div>
     <div class="field{{ ' has-error' if password_errors.password }}">
       <label for="p-new">New password</label>
-      <input id="p-new" name="password" type="password" required autocomplete="new-password" aria-describedby="h-new e-new">
-      <p id="h-new" class="hint">At least 12 characters. Changing it signs you out on your other devices.</p>
+      <input id="p-new" name="password" type="password" required autocomplete="new-password" aria-describedby="r-new h-new e-new" data-pw-rules="#r-new">
+      {{ m.pw_rules("r-new") }}
+      <p id="h-new" class="hint">Changing it signs you out on your other devices.</p>
       <div id="e-new">{{ m.field_error(password_errors.password) }}</div>
     </div>
     <div class="field{{ ' has-error' if password_errors.confirm }}">
       <label for="p-conf">Confirm new password</label>
-      <input id="p-conf" name="confirm" type="password" required autocomplete="new-password" aria-describedby="e-conf">
+      <input id="p-conf" name="confirm" type="password" required autocomplete="new-password" aria-describedby="h-conf e-conf" data-pw-match="#p-new" data-pw-status="#h-conf">
+      <p id="h-conf" class="hint" aria-live="polite"></p>
       <div id="e-conf">{{ m.field_error(password_errors.confirm) }}</div>
     </div>
     <button type="submit" class="btn btn-primary">Change password</button>

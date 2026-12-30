@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% block content %}
 {% import "_macros.html" as m %}
-<div class="page-head"><div><h1>Settings</h1><p class="lede">Who can sign in to Expirivo, and what they are allowed to do.</p></div></div>
+<div class="page-head"><div><h1>People</h1><p class="lede">Who can sign in to Expirivo, and what they are allowed to do.</p></div></div>
 {{ m.settings_nav("users") }}
 {% if row_error %}<div class="alert alert-error" role="alert"><span class="alert-icon" aria-hidden="true"></span>{{ row_error }}</div>{% endif %}
 
@@ -37,7 +37,7 @@
             <form method="post" action="/settings/users/{{ u.id }}/password" class="pw-card">
               <input type="hidden" name="csrf_token" value="{{ csrf }}">
               <label for="np-{{ u.id }}">New password for {{ u.username }}</label>
-              <input id="np-{{ u.id }}" name="password" type="password" placeholder="At least 12 characters" autocomplete="new-password">
+              <input id="np-{{ u.id }}" name="password" type="password" placeholder="12+, Aa, 1, symbol" autocomplete="new-password">
               <label for="nc-{{ u.id }}">Confirm</label>
               <input id="nc-{{ u.id }}" name="confirm" type="password" placeholder="Repeat it" autocomplete="new-password">
               <button type="submit" class="btn btn-primary">Reset password</button>
@@ -61,17 +61,25 @@
 
   <section class="card users-add" aria-labelledby="h-new">
     <h2 id="h-new">Add a user</h2>
-    <p class="desc">They sign in with this username and password and can turn on two-factor from their Account page.</p>
-    <form method="post" action="/settings/users" novalidate>
+    <p class="desc">They sign in with this email and password and can turn on two-factor from their own settings.</p>
+    <form method="post" action="/settings/users" data-gate novalidate>
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
-      <div class="field{{ ' has-error' if form.errors.username }}">
-        <label for="n-u">Username</label>
-        <div class="input-icon">{{ m.icon("account") }}<input id="n-u" name="username" value="{{ form.username }}" required aria-describedby="e-nu" autocomplete="off"></div>
-        <div id="e-nu">{{ m.field_error(form.errors.username) }}</div>
+      <div class="name-row">
+        <div class="field{{ ' has-error' if form.errors.first_name }}">
+          <label for="n-fn">First name</label>
+          <input id="n-fn" name="first_name" value="{{ form.first_name }}" required maxlength="64" autocomplete="off">
+          {{ m.field_error(form.errors.first_name) }}
+        </div>
+        <div class="field{{ ' has-error' if form.errors.last_name }}">
+          <label for="n-ln">Last name (optional)</label>
+          <input id="n-ln" name="last_name" value="{{ form.last_name }}" maxlength="64" autocomplete="off">
+          {{ m.field_error(form.errors.last_name) }}
+        </div>
       </div>
       <div class="field{{ ' has-error' if form.errors.email }}">
-        <label for="n-e">Email (optional)</label>
-        <div class="input-icon">{{ m.icon("mail") }}<input id="n-e" name="email" type="email" value="{{ form.email }}" aria-describedby="e-ne" autocomplete="off"></div>
+        <label for="n-e">Email</label>
+        <div class="input-icon">{{ m.icon("mail") }}<input id="n-e" name="email" type="email" value="{{ form.email }}" required aria-describedby="h-ne e-ne" autocomplete="off" data-email-status="#h-ne" data-blocked="{{ disposable_domains }}"></div>
+        <p id="h-ne" class="hint" aria-live="polite">Your work or personal address.</p>
         <div id="e-ne">{{ m.field_error(form.errors.email) }}</div>
       </div>
       <fieldset class="field role-pick{{ ' has-error' if form.errors.role }}">
@@ -85,12 +93,14 @@
       </fieldset>
       <div class="field{{ ' has-error' if form.errors.password }}">
         <label for="n-p">Password</label>
-        <input id="n-p" name="password" type="password" required autocomplete="new-password" aria-describedby="h-np e-np" placeholder="At least 12 characters">
+        <input id="n-p" name="password" type="password" required autocomplete="new-password" aria-describedby="h-np e-np" data-pw-rules="#h-np">
+        {{ m.pw_rules("h-np") }}
         <div id="e-np">{{ m.field_error(form.errors.password) }}</div>
       </div>
       <div class="field{{ ' has-error' if form.errors.confirm }}">
         <label for="n-c">Confirm password</label>
-        <input id="n-c" name="confirm" type="password" required autocomplete="new-password" aria-describedby="e-nc">
+        <input id="n-c" name="confirm" type="password" required autocomplete="new-password" aria-describedby="h-nc-live e-nc" data-pw-match="#n-p" data-pw-status="#h-nc-live">
+        <p id="h-nc-live" class="hint" aria-live="polite"></p>
         <div id="e-nc">{{ m.field_error(form.errors.confirm) }}</div>
       </div>
       <button type="submit" class="btn btn-primary btn-lg">Create user</button>

@@ -59,6 +59,14 @@ class User(Base):
     totp_secret_enc: Mapped[str] = mapped_column(Text, default="")
     totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     totp_last_step: Mapped[int] = mapped_column(Integer, default=0)
+    first_name: Mapped[str] = mapped_column(String(64), default="")
+    last_name: Mapped[str] = mapped_column(String(64), default="")
+    currency: Mapped[str] = mapped_column(String(3), default="")  # offered on new items
+
+    @property
+    def display_name(self) -> str:
+        """The person's name; the username for accounts that have none."""
+        return f"{self.first_name} {self.last_name}".strip() or self.username
 
     @property
     def is_admin(self) -> bool:

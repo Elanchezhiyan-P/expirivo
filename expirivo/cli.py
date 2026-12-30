@@ -5,9 +5,12 @@ from __future__ import annotations
 import sys
 
 from . import __version__, repo, secretbox
+from . import constants as c
 from .config import Config, ConfigError, load_config, load_dotenv
-from .db import make_engine, make_session_factory, migrate
+from .db import RunLockedError, make_engine, make_session_factory, migrate
 from .runtime import build, setup_logging
+
+CHECK_LOCK_WAIT = 60.0  # seconds "check" waits for a running evaluation before giving up
 
 USAGE = """Usage: expirivo <command> [--config FILE]
 
@@ -61,7 +64,7 @@ def _serve(args: list[str]) -> int:
 def _check(args: list[str]) -> int:
     cfg = _config(args)
     setup_logging(cfg)
-    s = build(cfg, force_sources=True).scheduler.run_once()
+    s = build(cfg, force_sources=True).scheduler.run_once(lock_wait=CHECK_LOCK_WAIT)
     print(
         f"items={s.items} expired={s.expired} due_within_7_days={s.due7} alerts_sent={s.sent} "
         f"delivery_failures={s.failed} source_errors={s.source_errors} channels={s.channels}"
@@ -83,12 +86,23 @@ def _rotate(args: list[str]) -> int:
     migrate(engine)
     with make_session_factory(engine)() as db:
         channels = [ch for ch in repo.list_channels(db) if ch.secret_enc]
+        users = [u for u in repo.list_users(db) if u.totp_secret_enc]
+        feed = repo.get_setting(db, c.SETTING_FEED_TOKEN)
         # Decrypt everything first so a wrong old key changes nothing.
-        plain = [old_box.open(ch.secret_enc) for ch in channels]
-        for ch, text in zip(channels, plain, strict=True):
+        channel_plain = [old_box.open(ch.secret_enc) for ch in channels]
+        totp_plain = [old_box.open(u.totp_secret_enc) for u in users]
+        feed_plain = old_box.open(feed) if feed else ""
+        for ch, text in zip(channels, channel_plain, strict=True):
             ch.secret_enc = new_box.seal(text)
+        for u, text in zip(users, totp_plain, strict=True):
+            u.totp_secret_enc = new_box.seal(text)
+        if feed:
+            repo.set_setting(db, c.SETTING_FEED_TOKEN, new_box.seal(feed_plain))
         db.commit()
-    print(f"re-encrypted {len(channels)} channel(s). Remove EXPIRIVO_MASTER_KEY_OLD and start serve with the new key.")
+    print(
+        f"re-encrypted {len(channels)} channel(s), {len(users)} two-factor secret(s) and "
+        f"{1 if feed else 0} calendar link(s). Remove EXPIRIVO_MASTER_KEY_OLD and start serve with the new key."
+    )
     return 0
 
 
@@ -129,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
         return handlers[cmd](rest)
     except KeyboardInterrupt:
         return 0
-    except (ConfigError, secretbox.SecretError, ValueError, OSError) as e:
+    except (ConfigError, secretbox.SecretError, RunLockedError, ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     except Exception as e:  # noqa: BLE001 - last resort for a CLI: report instead of a traceback

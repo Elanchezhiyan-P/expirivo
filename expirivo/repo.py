@@ -93,22 +93,31 @@ def get_user_by_username(db: Session, username: str) -> User | None:
     return db.scalar(select(User).where(func.lower(User.username) == username.lower()))
 
 
-def owner_key_matches(owner: str, username: str, email: str) -> bool:
-    """True when a free-text owner names this person: username, email, or ``first last`` for ``first.last@``."""
+def owner_key_matches(owner: str, username: str, email: str, name: str = "") -> bool:
+    """True when a free-text owner names this person: username, email, ``first last`` for ``first.last@``,
+    or the name on their account."""
     key = " ".join(owner.lower().split())
     if not key:
         return False
     dotted = key.replace(" ", ".")
     local = email.lower().split("@")[0] if email else ""
-    return key in (username.lower(), email.lower()) or dotted in (username.lower(), local)
+    return key in (username.lower(), email.lower(), " ".join(name.lower().split())) or dotted in (
+        username.lower(),
+        local,
+    )
 
 
 def resolve_owner_email(db: Session, owner: str) -> str:
-    """The email of the active user an owner name refers to, or an empty string."""
-    for u in db.scalars(select(User).where(User.disabled.is_(False), User.email != "")):
+    """The email of the active user an owner name refers to, or an empty string.
+
+    Usernames and emails are unique; a name shared by two people picks neither of them.
+    """
+    users = list(db.scalars(select(User).where(User.disabled.is_(False), User.email != "")))
+    for u in users:
         if owner_key_matches(owner, u.username, u.email):
             return u.email
-    return ""
+    named = [u.email for u in users if owner_key_matches(owner, u.username, u.email, u.display_name)]
+    return named[0] if len(named) == 1 else ""
 
 
 def list_users(db: Session) -> list[User]:
